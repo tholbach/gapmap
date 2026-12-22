@@ -1,13 +1,16 @@
 import { I18nError } from '../core/i18n';
 import { COMMONS_API } from './wikis';
 import { whoami } from './mediawiki';
+import { accessTokenFor, hasTokens } from './tokens';
 
 /**
  * Whose token an upload uses.
  *
- * For now there is one way: the developer's personal ("owner-only") token from WM_ACCESS_TOKEN. It belongs to ONE
- * Wikimedia account, so only a person logged in as that account may use it, and it is never used in production. Later,
- * every person's own token from the Wikimedia login takes this place (SECURITY.md lists how it must be stored).
+ * Normally the one of the person who is logged in: the access they gave GapMap at the Wikimedia login (see tokens.ts).
+ * It belongs to exactly that account, so the author of every upload is that account.
+ *
+ * For development there is a second way: the developer's personal ("owner-only") token from WM_ACCESS_TOKEN. It belongs to
+ * ONE account, so only a person logged in as that account may use it, and it is never used in production.
  */
 export interface UploadAccess { token: string; account: string }
 
@@ -23,16 +26,33 @@ async function ownerAccount(token: string): Promise<string | null> {
 
 export const uploadsEnabled = () => process.env.UPLOADS_ENABLED !== '0';
 
-/** The access this user may upload with, or null when uploads are not available to them. Throws a readable error for "wrong account". */
+/** The developer token and the account it belongs to, or null (never in production, and only when set). */
+async function devAccess(): Promise<UploadAccess | null> {
+  const token = process.env.WM_ACCESS_TOKEN?.trim();
+  if (!token || process.env.NODE_ENV === 'production') return null;
+  const account = await ownerAccount(token);
+  return account ? { token, account } : null;
+}
+
+/**
+ * The access this user may upload with, or null when uploads are not available to them. The developer token is used
+ * only for the account it belongs to; everyone else uses their own stored access. Throws a readable error for a
+ * developer setup where somebody else is logged in (explain: true).
+ */
 export async function uploadAccess(user: string | null, opts: { explain?: boolean } = {}): Promise<UploadAccess | null> {
   if (!user || !uploadsEnabled()) return null;
-  const token = process.env.WM_ACCESS_TOKEN?.trim();
-  if (!token || process.env.NODE_ENV === 'production') return null;        // the developer token never runs on a real server
-  const account = await ownerAccount(token);
-  if (!account) return null;
-  if (norm(account) !== norm(user)) {
-    if (opts.explain) throw new I18nError('srv.uploadOtherAccount', { account });
-    return null;
-  }
-  return { token, account };
+  const own = await accessTokenFor(user);                       // first the person's own access: the developer token is not even asked then
+  if (own) return { token: own, account: user };
+  const dev = await devAccess();
+  if (dev && norm(dev.account) === norm(user)) return dev;
+  if (dev && opts.explain) throw new I18nError('srv.uploadOtherAccount', { account: dev.account });
+  return null;
+}
+
+/** May this person upload right now? Cheap: no renewal of tokens, so it can be asked on every page load. */
+export async function canUpload(user: string | null): Promise<boolean> {
+  if (!user || !uploadsEnabled()) return false;
+  if (hasTokens(user)) return true;
+  const dev = await devAccess();
+  return !!dev && norm(dev.account) === norm(user);
 }

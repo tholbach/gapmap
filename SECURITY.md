@@ -13,7 +13,15 @@ place. Every one of them has automated tests (`npm test`, `npm run test:e2e`), i
 production-like server in a real browser.
 
 **Login and sessions**
-- Wikimedia OAuth 2.0 with PKCE and a checked `state`. The access token is not stored.
+- Wikimedia OAuth 2.0 with PKCE and a checked `state`.
+- **The Wikimedia access of each person** (access and refresh token, needed to upload in their name) is kept in the database
+  (`server/tokens.ts`) only when `TOKEN_KEY` is set. It is encrypted with AES-256-GCM; the key lives in the server's environment,
+  never in the database. Every record is bound to its account name as authenticated data, so a copied record is useless for another
+  account. Tokens are never sent to the browser, never logged and never part of an error. They are renewed shortly before they
+  expire (renewals share one request, because Wikimedia replaces the refresh token each time), deleted when the last login of the
+  person ends (logout, expiry, revocation by `npm run admin:revoke`), and deleted when Wikimedia refuses a renewal.
+  Without a valid `TOKEN_KEY` people can log in, but uploads stay off. Losing or changing the key makes stored records unreadable:
+  people simply log in again. Granting is limited to what the OAuth client was approved for.
 - A login is a random 256-bit code in a cookie. The server keeps only its SHA-256 hash, so a leaked database does not
   leak working logins. Sessions last at most 30 days, end after 14 idle days, can be ended by the user (log out) or
   by the operator (`npm run admin:revoke`), and at most 10 exist per person.
@@ -85,8 +93,8 @@ user's own account. How it is kept safe:
 - Edit summaries name the tool (`Uploaded with GapMap`) and link its wiki page or public https address, never a local address.
 - Photos are not stored on the GapMap server. Tokens and file contents never go into logs.
 
-Still to do before real use: store each user's OAuth token encrypted at rest (for example AES-256-GCM, key from the
-environment), delete it on logout, request minimum scopes, and add the "depicts" structured data claim.
+Still to do before real use: add the "depicts" structured data claim, and consider rotating `TOKEN_KEY` on a schedule
+(a new key means everybody logs in once more).
 
 ## If something goes wrong
 

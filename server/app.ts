@@ -19,7 +19,7 @@ import { fileExists, uploadFile } from './mediawiki';
 import { setItemImage } from './wikidata';
 import { editSummary } from './summary';
 import { cleanUploadedJpeg } from './photo';
-import { uploadAccess } from './uploadAuth';
+import { canUpload, uploadAccess } from './uploadAuth';
 import { I18nError, errText, t, type Lang } from '../core/i18n';
 import type { Context } from 'hono';
 import { wdFetch } from './wdqs';
@@ -57,7 +57,7 @@ app.get('/api/auth/dev-login', devLogin);
 app.get('/api/me', async c => {
   const user = currentUser(c);
   // canUpload: may this person upload photos right now? uploadTarget: where they would go ("test" = Test Commons).
-  return c.json({ user, devLogin: devLoginEnabled(c), canUpload: !!(await uploadAccess(user)), uploadTarget: WIKI_TARGET });
+  return c.json({ user, devLogin: devLoginEnabled(c), canUpload: await canUpload(user), uploadTarget: WIKI_TARGET });
 });
 // Public facts for the About page (empty until the operator sets them in .env).
 app.get('/api/config', c => c.json({ contact: CONTACT_URL || null, source: SOURCE_URL || null }));

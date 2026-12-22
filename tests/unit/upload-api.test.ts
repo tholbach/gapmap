@@ -13,6 +13,7 @@ let makeSession: (user: string) => string;
 let SESSION_COOKIE = '';
 let security: typeof import('../../server/security');
 let ledger: typeof import('../../server/db').sqlite;
+let stored: typeof import('../../server/tokens');
 
 beforeAll(async () => {
   vi.stubEnv('GAPMAP_DB', join(dir, 'upload.db'));
@@ -25,6 +26,7 @@ beforeAll(async () => {
   ({ SESSION_COOKIE } = await import('../../server/auth'));
   security = await import('../../server/security');
   ({ sqlite: ledger } = await import('../../server/db'));
+  stored = await import('../../server/tokens');
 });
 beforeEach(() => { security.resetRateLimits(); ledger.exec('DELETE FROM uploads'); vi.stubEnv('BLOCKED_USERS', ''); vi.stubEnv('UPLOAD_DAILY_LIMIT', ''); });
 afterEach(() => { vi.unstubAllGlobals(); vi.stubEnv('UPLOADS_ENABLED', ''); vi.stubEnv('NODE_ENV', 'test'); vi.stubEnv('WM_ACCESS_TOKEN', TOKEN); });
@@ -73,6 +75,42 @@ function post(opts: { user?: string | null; meta?: unknown; file?: Uint8Array | 
   });
 }
 const err = async (r: Response) => ((await r.json()) as any).error as string;
+
+describe('uploading with the logged-in person\'s own access', () => {
+  const OWN = 'OWN-ACCESS-TOKEN-of-another-person-0123456789';
+  afterEach(() => { vi.stubEnv('TOKEN_KEY', ''); ledger.exec('DELETE FROM wm_tokens'); });
+
+  it('uses that person\'s token and credits that person, never the developer token', async () => {
+    vi.stubEnv('TOKEN_KEY', Buffer.alloc(32, 5).toString('base64'));
+    stored.saveTokens('Annika', { access_token: OWN, refresh_token: 'R', expires_in: 14400 });
+    const seen = wiki();
+    const r = await post({ user: 'Annika' });
+    expect(r.status).toBe(200);
+    expect(seen.auth.length).toBeGreaterThan(0);
+    expect(seen.auth.every(a => a === `Bearer ${OWN}`)).toBe(true);
+    expect(seen.auth.some(a => a.includes(TOKEN))).toBe(false);
+    expect(String(seen.uploads[0].get('text'))).toContain('|author=[[User:Annika|Annika]]');
+  });
+
+  it('a person without stored access cannot upload, and sees the usual reason', async () => {
+    vi.stubEnv('TOKEN_KEY', Buffer.alloc(32, 5).toString('base64'));
+    vi.stubEnv('WM_ACCESS_TOKEN', '');
+    const seen = wiki();
+    const r = await post({ user: 'Annika' });
+    expect(r.status).toBe(403);
+    expect(seen.uploads).toHaveLength(0);
+  });
+
+  it('works in production, where the developer token is never used', async () => {
+    vi.stubEnv('TOKEN_KEY', Buffer.alloc(32, 5).toString('base64'));
+    vi.stubEnv('NODE_ENV', 'production');
+    stored.saveTokens('Annika', { access_token: OWN, refresh_token: 'R', expires_in: 14400 });
+    const seen = wiki();
+    const r = await post({ user: 'Annika', headers: { Host: 'localhost' } });
+    expect(r.status).toBe(200);
+    expect(seen.auth.every(a => a === `Bearer ${OWN}`)).toBe(true);
+  });
+});
 
 describe('uploading a photo', () => {
   it('refuses the same photo twice (even under another title), and only finished uploads are remembered', async () => {

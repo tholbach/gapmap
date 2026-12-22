@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { sqlite } from './db';
+import { deleteAllTokens, deleteOrphanTokens, deleteTokens } from './tokens';
 
 /**
  * Login sessions kept on the server.
@@ -39,22 +40,30 @@ export function sessionUser(token: string | undefined | null): string | null {
 }
 
 export function destroySession(token: string | undefined | null) {
-  if (token) sqlite.prepare('DELETE FROM sessions WHERE id_hash = ?').run(hash(token));
+  if (!token) return;
+  sqlite.prepare('DELETE FROM sessions WHERE id_hash = ?').run(hash(token));
+  deleteOrphanTokens();                    // the Wikimedia access goes with the last login of a person
 }
 
 /** End every login of a user (revocation, for example after a suspected leak). */
 export function destroyUserSessions(user: string): number {
-  return Number(sqlite.prepare('DELETE FROM sessions WHERE user = ?').run(user).changes);
+  const n = Number(sqlite.prepare('DELETE FROM sessions WHERE user = ?').run(user).changes);
+  deleteTokens(user);
+  return n;
 }
 
 /** End every login of everybody (incident response: forces all users to log in again). */
 export function destroyAllSessions(): number {
-  return Number(sqlite.prepare('DELETE FROM sessions').run().changes);
+  const n = Number(sqlite.prepare('DELETE FROM sessions').run().changes);
+  deleteAllTokens();
+  return n;
 }
 
 export function pruneSessions(): number {
   const now = Date.now();
-  return Number(sqlite.prepare('DELETE FROM sessions WHERE expires <= ? OR last_seen <= ?').run(now, now - IDLE_MS).changes);
+  const n = Number(sqlite.prepare('DELETE FROM sessions WHERE expires <= ? OR last_seen <= ?').run(now, now - IDLE_MS).changes);
+  deleteOrphanTokens();
+  return n;
 }
 setInterval(pruneSessions, 3600_000).unref();
 pruneSessions();

@@ -4,8 +4,9 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { USER_AGENT } from './ua';
 import { createSession, destroySession, sessionUser } from './sessions';
 import { securityLog } from './log';
+import { OAUTH_REST, saveTokens, type TokenAnswer } from './tokens';
 
-const REST = 'https://meta.wikimedia.org/w/rest.php';
+const REST = OAUTH_REST;
 const SECRET = process.env.SESSION_SECRET ?? 'dev-secret';
 if (process.env.NODE_ENV === 'production' && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET === 'change-me' || process.env.SESSION_SECRET.length < 24)) {
   throw new Error('Set SESSION_SECRET to a long random value (at least 24 characters) in production: openssl rand -base64 32');
@@ -95,20 +96,22 @@ export async function callback(c: Context) {
   if (process.env.WM_CLIENT_SECRET) body.set('client_secret', process.env.WM_CLIENT_SECRET);
   const timeout = { signal: AbortSignal.timeout(10_000) };
   let username: unknown;
+  let answer: TokenAnswer;
   try {
     const tok = await fetch(`${REST}/oauth2/access_token`, { method: 'POST', body, headers: { 'User-Agent': USER_AGENT }, ...timeout });
     if (!tok.ok) return fail(c, 'token_exchange', 502);
-    const { access_token } = await tok.json() as { access_token?: string };
-    if (!access_token) return fail(c, 'no_token', 502);
+    answer = await tok.json() as TokenAnswer;
+    const access_token = answer.access_token;
+    if (typeof access_token !== 'string' || !access_token) return fail(c, 'no_token', 502);
     const prof = await fetch(`${REST}/oauth2/resource/profile`, { headers: { Authorization: `Bearer ${access_token}`, 'User-Agent': USER_AGENT }, ...timeout });
     if (!prof.ok) return fail(c, 'profile', 502);
     username = ((await prof.json()) as { username?: unknown }).username;
-    // The access token is intentionally not stored: uploads are not connected yet. When they are, store it encrypted (see SECURITY.md).
   } catch { return fail(c, 'network', 502); }
 
   // Only a plausible Wikimedia username becomes a session (no control characters, sane length).
   if (typeof username !== 'string' || !username.trim() || username.length > 100 || /[\u0000-\u001f\u007f]/.test(username)) return fail(c, 'bad_username', 502);
   startSession(c, username);
+  saveTokens(username, answer);               // after the session exists: ending the old session must not delete the new tokens
   deleteCookie(c, PKCE_COOKIE, { path: '/', secure });
   securityLog('login', { user: username });
   return c.redirect('/');

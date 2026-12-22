@@ -117,7 +117,7 @@ Wanted: a good way to see how the tool is used and how good the results are. Ide
 - [x] Hardened container (read-only, no capabilities, limits), `npm audit` and Dependabot, CodeQL workflow, SECURITY.md, incident command.
 - [x] Load tested: popular campaign lists are cached and pre-compressed.
 - [ ] Independent security review or penetration test before a large public launch.
-- [ ] Upload step: store the OAuth token encrypted, per-account upload limits, server-side file checks (see SECURITY.md).
+- [x] Upload step: OAuth token stored encrypted per account (TOKEN_KEY), per-account upload limits, server-side file checks (see SECURITY.md).
 - [ ] Rate limiting and blocking at the reverse proxy or CDN in front of the real deployment.
 
 ## Wiki-friendliness checklist

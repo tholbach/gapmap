@@ -5,6 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { app } from './app';
 import { BASE_URL } from './auth';
 import { getCampaign } from './db';
+import { checkTokenKey } from './tokens';
 import { injectShareMeta } from './meta';
 
 // Production: serve the built frontend, with SPA fallback (for /c/<slug>). (GAPMAP_DIST: the end-to-end tests serve their own build.)
@@ -30,6 +31,7 @@ const hostname = process.env.HOST ?? '127.0.0.1';
 const server = serve({ fetch: app.fetch, port, hostname }, () => console.log(`GapMap API on http://${hostname}:${port}`));
 
 // Slow-connection attacks (slowloris): do not wait forever for a client to finish sending.
+checkTokenKey();                               // a broken TOKEN_KEY stops the server here, not at the first upload
 const s = server as unknown as import('node:http').Server;
 s.headersTimeout = 15_000;
 s.requestTimeout = 30_000;
