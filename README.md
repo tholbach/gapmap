@@ -9,11 +9,9 @@ and the translations (English, Spanish, German) work. **Uploading to Commons wor
 only** (set `WM_ACCESS_TOKEN` for your own account, see `.env.example`; `WIKI_TARGET=test` is the default). After an upload the photo can also be set as the
 Wikidata item's image (only if the item has none).
 
-## How it was made
+## Plan
 
-This project was written with an AI coding assistant (Claude Code) under human direction. The maintainer is
-responsible for the project and reviews its behaviour. See [ROADMAP.md](ROADMAP.md) for the plan and the
-"Wiki-friendliness checklist" of community rules we follow.
+See [ROADMAP.md](ROADMAP.md) for the plan and the "Wiki-friendliness checklist" of community rules we follow.
 
 ## Run it locally
 
