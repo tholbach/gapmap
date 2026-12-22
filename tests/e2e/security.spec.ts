@@ -113,6 +113,27 @@ test.describe('security headers and policy', () => {
 });
 
 test.describe('the built app', () => {
+  test('Commons pictures load from every host Wikimedia uses for them (thumbnails come from thumb.wikimedia.org)', async ({ page }) => {
+    await mockWorld(page);
+    await watchCsp(page);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+    for (const host of ['thumb.wikimedia.org', 'upload.wikimedia.org']) await page.route(`https://${host}/**`, r => r.fulfill({ status: 200, contentType: 'image/png', body: png }));
+    await page.goto('/');
+    await expect(page.locator('#filters [data-f=all] b')).toHaveText('5');
+    const loaded = await page.evaluate(async () => {
+      const out: Record<string, number> = {};
+      for (const host of ['thumb.wikimedia.org', 'upload.wikimedia.org']) {
+        const img = new Image();
+        img.src = `https://${host}/wikipedia/commons/thumb/a/ab/X.jpg/320px-X.jpg`;
+        await img.decode().catch(() => undefined);
+        out[host] = img.naturalWidth;
+      }
+      return out;
+    });
+    expect(loaded).toEqual({ 'thumb.wikimedia.org': 1, 'upload.wikimedia.org': 1 });
+    expect(await violations(page)).toEqual([]);
+  });
+
   test('the map worker file is shipped and starts (an empty map in production came from a missing worker)', async ({ page }) => {
     await mockWorld(page);
     const problems: string[] = [];

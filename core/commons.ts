@@ -105,11 +105,11 @@ export const commonsThumb = (name: string, width = 640) => `${COMMONS_ROOT}/wiki
 /** The Commons page of a file, where its full attribution lives. */
 export const commonsFilePage = (name: string) => `${COMMONS_ROOT}/wiki/File:${encodeURIComponent(name.replace(/ /g, '_'))}`;
 
-const COMMONS_HOSTS = new Set(['commons.wikimedia.org', 'commons.m.wikimedia.org', 'upload.wikimedia.org']);
+const COMMONS_HOSTS = new Set(['commons.wikimedia.org', 'commons.m.wikimedia.org', 'upload.wikimedia.org', 'thumb.wikimedia.org']);
 
 /**
  * A Commons file name from whatever a person pasted: a bare name, "File:Name.jpg", a link to the file page, a
- * Special:FilePath link, or a link to the image itself on upload.wikimedia.org. Returns null when it is none of these.
+ * Special:FilePath link, or a link to the image itself on upload.wikimedia.org or thumb.wikimedia.org. Returns null when it is none of these.
  */
 export function parseCommonsFile(input: string): string | null {
   let s = input.trim();
@@ -119,7 +119,7 @@ export function parseCommonsFile(input: string): string | null {
     try { u = new URL(s); } catch { return null; }
     if (!COMMONS_HOSTS.has(u.hostname)) return null;
     const parts = u.pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } });
-    if (u.hostname === 'upload.wikimedia.org') {
+    if (u.hostname === 'upload.wikimedia.org' || u.hostname === 'thumb.wikimedia.org') {
       // /wikipedia/commons/a/ab/Name.jpg   or   /wikipedia/commons/thumb/a/ab/Name.jpg/320px-Name.jpg
       const i = parts.indexOf('commons');
       if (i < 0) return null;

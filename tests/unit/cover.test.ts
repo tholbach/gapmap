@@ -23,6 +23,7 @@ describe('parseCommonsFile: whatever a person pastes becomes a file name', () =>
       'https://commons.wikimedia.org/w/index.php?title=File:Plaza_Mayor_Salamanca.jpg&action=edit',
       'https://upload.wikimedia.org/wikipedia/commons/a/ab/Plaza_Mayor_Salamanca.jpg',
       'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Plaza_Mayor_Salamanca.jpg/640px-Plaza_Mayor_Salamanca.jpg',
+      'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Plaza_Mayor_Salamanca.jpg/960px-Plaza_Mayor_Salamanca.jpg?utm_source=commons.wikimedia.org',
     ]) expect(parseCommonsFile(url), url).toBe(same);
   });
 

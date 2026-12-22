@@ -128,7 +128,8 @@ export const rateLimit: MiddlewareHandler = async (c, next) => {
  * the handful of services GapMap uses. (Inline styles are not allowed either: the interface uses classes.)
  */
 export function contentSecurityPolicy(): string {
-  const wikimedia = 'https://upload.wikimedia.org https://commons.wikimedia.org';
+  // Commons pictures: Wikimedia serves thumbnails from thumb.wikimedia.org and originals from upload.wikimedia.org; Special:FilePath links start on commons.wikimedia.org and redirect there.
+  const wikimedia = 'https://upload.wikimedia.org https://thumb.wikimedia.org https://commons.wikimedia.org';
   return [
     "default-src 'none'",
     "script-src 'self'",

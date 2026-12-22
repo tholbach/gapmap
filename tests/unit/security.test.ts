@@ -68,6 +68,8 @@ describe('response headers', () => {
     // the page may only talk to the services GapMap uses
     expect(d['connect-src'].split(' ').sort()).toEqual(["'self'", 'https://commons.wikimedia.org', 'https://photon.komoot.io', 'https://query.wikidata.org', 'https://tiles.openfreemap.org', 'https://www.wikidata.org'].sort());
     expect(d['img-src']).not.toMatch(/https:\s|https:$/);          // never "any https image"
+    // Commons pictures: thumbnails come from thumb.wikimedia.org (a blocked host here left every photo empty), originals from upload.
+    for (const host of ['https://thumb.wikimedia.org', 'https://upload.wikimedia.org', 'https://commons.wikimedia.org']) expect(d['img-src'].split(' '), host).toContain(host);
   });
 });
 
