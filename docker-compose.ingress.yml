@@ -1,0 +1,15 @@
+# GapMap behind a reverse proxy that runs in Docker on the same machine (the shared "ingress" network).
+# Use it on top of the normal file:   docker compose -f docker-compose.yml -f docker-compose.ingress.yml up -d --build
+# The proxy reaches the container by its name, so nothing is published on the host.
+# Create the network once by hand if it does not exist yet:  docker network create ingress
+# The proxy's site block then says:  reverse_proxy gapmap_web:8787
+# Needs Docker Compose 2.24 or newer (for the !reset tag).
+services:
+  gapmap:
+    container_name: gapmap_web
+    ports: !reset []
+    networks: [ingress]
+networks:
+  ingress:
+    name: ${INGRESS_NETWORK:-ingress}
+    external: true

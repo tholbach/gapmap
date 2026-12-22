@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#087f5b">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <title>GapMap</title>
+  <link rel="stylesheet" href="/src/style.css">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+</head>
+<body>
+  <div id="map"></div>
+  <header id="bar">
+    <button id="menu" aria-label="Menu" data-i18n-aria="app.menu"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+    <svg class="logo" width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+      <defs><linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#12b886"/><stop offset="1" stop-color="#0b7285"/></linearGradient></defs>
+      <path d="M16 2C9.9 2 5 6.8 5 12.8 5 20.6 16 30 16 30s11-9.4 11-17.2C27 6.8 22.1 2 16 2z" fill="url(#lg1)"/>
+      <circle cx="16" cy="12.6" r="4.6" fill="#fff"/><circle cx="25" cy="6" r="3.4" fill="#ff5a36" stroke="#fff" stroke-width="1.6"/>
+    </svg>
+    <div id="title">GapMap</div>
+    <div id="progress" hidden>
+      <svg width="42" height="42" viewBox="0 0 36 36" aria-hidden="true"><circle class="bg" cx="18" cy="18" r="15"/><circle class="fg" cx="18" cy="18" r="15" pathLength="100"/></svg>
+      <span class="pct">0%</span>
+    </div>
+    <button id="search-btn" aria-label="Search places" data-i18n-aria="search.open"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
+    <button id="locate" aria-label="My location" data-i18n-aria="app.locate"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg></button>
+  </header>
+  <div id="search-panel" hidden>
+    <div class="search-row">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+      <input id="search-input" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Search a city, place or address">
+      <button id="search-close" type="button" aria-label="Close search" data-i18n-aria="search.close">✕</button>
+    </div>
+    <ul id="search-results" role="listbox"></ul>
+  </div>
+  <nav id="drawer" hidden></nav>
+  <div id="filters" role="group" aria-label="Show items" data-i18n-aria="filters.aria" hidden>
+    <button type="button" data-f="all" class="on"><span data-i18n="filter.all">All</span> <b>0</b></button>
+    <button type="button" data-f="missing"><i class="dot m"></i><span data-i18n="filter.missing">Needs photo</span> <b>0</b></button>
+    <button type="button" data-f="done"><i class="dot d"></i><span data-i18n="filter.done">Has photo</span> <b>0</b></button>
+  </div>
+  <div id="status"></div>
+  <div id="actions">
+    <button id="nearby-btn" type="button" aria-label="Nearby" title="Nearby" data-i18n-aria="nearby.btn"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4" cy="6" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="4" cy="18" r="1.2"/></svg></button>
+    <button id="gap-btn" type="button"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg><span data-i18n="gap.nearest">Nearest gap</span></button>
+  </div>
+  <section id="welcome" hidden></section>
+  <section id="intro" hidden></section>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <section id="list" hidden></section>
+  <section id="sheet" hidden></section>
+  <section id="editor" hidden></section>
+  <section id="about" hidden></section>
+  <section id="lists" hidden></section>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

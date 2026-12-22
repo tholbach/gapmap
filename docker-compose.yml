@@ -1,0 +1,29 @@
+# Example: GapMap behind your own HTTPS reverse proxy (see DEPLOY.md).
+# Put the secrets in a file named .env next to this one (chmod 600). It is read by compose and never committed.
+services:
+  gapmap:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0                  # inside the container; the published port below is still local only
+      GAPMAP_DB: /data/gapmap.db
+    ports:
+      - "127.0.0.1:8787:8787"        # only the reverse proxy on this machine can reach it
+    volumes:
+      - gapmap-data:/data
+    # Hardening: a read-only system, no extra privileges, limited resources.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }     # log rotation, and with it a limit on how long IP addresses are kept
+volumes:
+  gapmap-data:
