@@ -22,7 +22,7 @@
     "hono": "^4.13.19",
     "maplibre-gl": "^6.19.0",
     "sparqljs": "^3.7.4",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
