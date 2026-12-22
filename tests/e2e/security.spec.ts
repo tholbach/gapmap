@@ -112,6 +112,22 @@ test.describe('security headers and policy', () => {
   });
 });
 
+test.describe('the built app', () => {
+  test('the map worker file is shipped and starts (an empty map in production came from a missing worker)', async ({ page }) => {
+    await mockWorld(page);
+    const problems: string[] = [];
+    page.on('console', m => { if (m.type() === 'error' && /Worker failed to load/i.test(m.text())) problems.push(m.text()); });
+    const workers: { url: string; type: string }[] = [];
+    page.on('response', r => { if (/maplibre-gl-worker/.test(r.url())) workers.push({ url: r.url(), type: r.headers()['content-type'] ?? '' }); });
+    await page.goto('/');
+    await expect(page.locator('#filters [data-f=all] b')).toHaveText('5');
+    await page.waitForTimeout(500);
+    expect(problems).toEqual([]);
+    expect(workers.length).toBeGreaterThan(0);                                     // the file was requested ...
+    for (const w of workers) expect(w.type, w.url).toMatch(/javascript/);          // ... and answered as a script, not as the start page
+  });
+});
+
 test.describe('stored and reflected XSS: attack strings everywhere user or third-party text is shown', () => {
   test('campaign lists, titles, owners, descriptions and item names are shown as plain text', async ({ page }) => {
     await mockWorld(page, { hostile: true });

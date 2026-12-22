@@ -1,6 +1,9 @@
 import * as maplibregl from 'maplibre-gl';
 import type { ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre 6 runs its map work in a separate worker file. Without this line the build does not ship that file, and the map
+// stays empty in production ("Worker failed to load"). In development Vite serves it anyway, so the bug only shows when built.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import '@fontsource-variable/plus-jakarta-sans';
 import * as api from './api';
 import { loadArea, fetchInfo, propLabel, type Box } from '../core/sparql';
@@ -20,6 +23,7 @@ import { addPinImages, COLORS } from './pins';
 import { errText, getLang, LANGS, t, type Key } from '../core/i18n';
 import { applyStatic, chooseLang, initLang } from './i18n';
 import { arrow, bearing, directionsUrl, distanceM, formatDistance } from '../core/geo';
+maplibregl.setWorkerUrl(workerUrl);
 
 initLang();
 applyStatic();
