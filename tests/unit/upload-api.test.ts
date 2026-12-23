@@ -34,7 +34,7 @@ afterAll(() => { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true 
 
 interface Seen { auth: string[]; uploads: FormData[]; hosts: Set<string> }
 /** A pretend Test Commons (and a pretend real Commons for category checks). */
-function wiki(opts: { account?: string; fileExists?: boolean; uploadAnswer?: unknown; apiError?: { code: string; info: string } } = {}) {
+function wiki(opts: { account?: string; fileExists?: boolean; uploadAnswer?: unknown; apiError?: { code: string; info: string }; rejectTag?: boolean } = {}) {
   const seen: Seen = { auth: [], uploads: [], hosts: new Set() };
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const u = new URL(input);
@@ -49,6 +49,7 @@ function wiki(opts: { account?: string; fileExists?: boolean; uploadAnswer?: unk
     if (u.hostname !== 'test-commons.wikimedia.org') throw new Error('unexpected host ' + u.hostname);
     if (init?.method === 'POST') {
       if (opts.apiError) return ok({ error: opts.apiError });
+      if (opts.rejectTag && (init.body as FormData).has('tags')) return ok({ error: { code: 'badtags', info: 'The tag "GapMap" is not allowed to be manually applied.' } });
       seen.uploads.push(init.body as FormData);
       return ok(opts.uploadAnswer ?? { upload: { result: 'Success', filename: (init.body as FormData).get('filename'), imageinfo: { descriptionurl: 'https://test-commons.wikimedia.org/wiki/File:Uploaded.jpg' } } });
     }
@@ -141,6 +142,31 @@ describe('uploading a photo', () => {
     expect(await err(r)).toMatch(/blocked/i);
     expect(seen.uploads).toHaveLength(0);
     expect(seen.hosts.size).toBe(0);
+  });
+
+  it('puts the configured change tag on the upload, and none when it is not configured', async () => {
+    let seen = wiki();
+    await post();
+    expect(seen.uploads[0].has('tags')).toBe(false);
+    vi.stubEnv('CHANGE_TAG', 'GapMap');
+    seen = wiki();
+    await post({ meta: goodMeta({ title: 'Tagged chapel 1' }), file: new Uint8Array([...photo, 1]) });
+    expect(seen.uploads[0].get('tags')).toBe('GapMap');
+    vi.stubEnv('CHANGE_TAG', 'bad|tag');                                        // unusable values are ignored, never sent
+    seen = wiki();
+    await post({ meta: goodMeta({ title: 'Tagged chapel 2' }), file: new Uint8Array([...photo, 2]) });
+    expect(seen.uploads[0].has('tags')).toBe(false);
+    vi.stubEnv('CHANGE_TAG', '');
+  });
+
+  it('still uploads, without the tag, when the wiki does not know the tag', async () => {
+    vi.stubEnv('CHANGE_TAG', 'GapMap');
+    const seen = wiki({ rejectTag: true });
+    const r = await post({ meta: goodMeta({ title: 'Untagged chapel' }), file: new Uint8Array([...photo, 3]) });
+    expect(r.status).toBe(200);
+    expect(seen.uploads).toHaveLength(1);
+    expect(seen.uploads[0].has('tags')).toBe(false);
+    vi.stubEnv('CHANGE_TAG', '');
   });
 
   it('uploads to Test Commons with the account\'s own token, and credits that account as the author', async () => {

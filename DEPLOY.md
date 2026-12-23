@@ -18,6 +18,7 @@ uses Docker; it was tested by building the image and running it with production 
 | `BASE_URL` | yes | The public address, for example `https://gapmap.example.org`. Must match the OAuth callback. In production it must be https: the server refuses to start otherwise. |
 | `WM_CLIENT_ID` | for login | From the OAuth registration. |
 | `WM_CLIENT_SECRET` | if the client is confidential | Leave empty for a non-confidential client. |
+| `CHANGE_TAG` | no | Change tag for every edit (e.g. `GapMap`). Define it on Commons and Wikidata first (Special:Tags). Edits still work without it if a wiki rejects it. |
 | `TOKEN_KEY` | for uploads | 32 random bytes (`openssl rand -base64 32`). Encrypts each person's Wikimedia access in the database. Without it, uploads are off. Back it up separately from the database. |
 | `CONTACT_URL` | yes, before going public | A page about the tool or a contact page. Sent to Wikimedia in the User-Agent (their policy) and shown on the About page. |
 | `SOURCE_URL` | recommended | Link to the public source code, shown on the About page. |

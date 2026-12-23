@@ -26,7 +26,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.stubEnv('WIKIDATA_IMAGE_PROPERTY', '
 afterAll(() => { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
 
 /** Pretend Test Commons (who uploaded the file) and Test Wikidata (does the item have an image, what gets written). */
-function wikis(o: { uploader?: string; fileMissing?: boolean; itemMissing?: boolean; hasImage?: boolean; apiError?: { code: string; info: string }; fileAt?: { lat: number; lon: number } | null; itemAt?: { lat: number; lon: number } | null; mime?: string } = {}) {
+function wikis(o: { uploader?: string; fileMissing?: boolean; itemMissing?: boolean; hasImage?: boolean; apiError?: { code: string; info: string }; fileAt?: { lat: number; lon: number } | null; itemAt?: { lat: number; lon: number } | null; mime?: string; rejectTag?: boolean } = {}) {
   const writes: URLSearchParams[] = [];
   const hosts = new Set<string>();
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -46,6 +46,7 @@ function wikis(o: { uploader?: string; fileMissing?: boolean; itemMissing?: bool
       }
       if (init?.method === 'POST') {
         if (o.apiError) return ok({ error: o.apiError });
+        if (o.rejectTag && new URLSearchParams(String(init.body)).has('tags')) return ok({ error: { code: 'badtags', info: 'not allowed' } });
         writes.push(new URLSearchParams(String(init.body)));
         return ok({ success: 1 });
       }
@@ -183,5 +184,23 @@ describe('linking a photo that is already on Commons (somebody else\'s, near the
     for (let i = 0; i < 12; i++) codes.push((await post(link)).status);
     expect(codes.slice(0, 10).every(c => c === 200)).toBe(true);
     expect(codes[10]).toBe(429);
+  });
+});
+
+describe('the change tag on Wikidata edits', () => {
+  it('is sent when configured, and the edit still goes through without it when the wiki rejects the tag', async () => {
+    vi.stubEnv('CHANGE_TAG', 'GapMap');
+    let w = wikis();
+    await post(good);
+    expect(w.writes[0].get('tags')).toBe('GapMap');
+    w = wikis({ rejectTag: true });
+    const r = await post(good);
+    expect(await r.json()).toEqual({ status: 'set' });
+    expect(w.writes).toHaveLength(1);
+    expect(w.writes[0].has('tags')).toBe(false);
+    vi.stubEnv('CHANGE_TAG', '');
+    w = wikis();
+    await post(good);
+    expect(w.writes[0].has('tags')).toBe(false);
   });
 });

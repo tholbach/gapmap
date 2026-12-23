@@ -87,6 +87,10 @@ user's own account. How it is kept safe:
   for the whole service (`UPLOAD_DAILY_LIMIT_GLOBAL`, default 600), and refuses a photo that was already uploaded through GapMap.
   Only finished uploads count, so a failed try does not use up the allowance. `BLOCKED_USERS` blocks accounts from uploads,
   setting images, creating campaigns and maps. Ledger entries older than 400 days are deleted. All refusals are logged as `upload_refused`.
+- Change tag (`CHANGE_TAG`, off by default): every edit GapMap makes (uploads, image links) can carry a tag such as `GapMap`, so edits can be
+  found, counted and patrolled in Recent changes on Commons and Wikidata, and mass-reverted if an account is abused. The tag has to be
+  defined on each wiki first (Special:Tags, by an administrator). If a wiki rejects it, the edit goes through without it and the log shows
+  `change_tag_rejected`. MediaWiki also tags every OAuth edit with the client's id on its own.
 - Development token (`WM_ACCESS_TOKEN`): only used outside production, only for the account that owns it, never printed or logged.
 - The Wikidata step (`POST /api/item-image`) only adds an image when the item has none (it never overwrites), only for a file that
   the same account uploaded, and checks the item with the item's latest revision to avoid edit conflicts.

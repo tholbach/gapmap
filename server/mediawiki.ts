@@ -1,5 +1,6 @@
 import { I18nError } from '../core/i18n';
 import { USER_AGENT } from './ua';
+import { securityLog } from './log';
 
 /** Talking to a MediaWiki API with a bearer token. Writing is never retried automatically: a retry could upload twice. */
 type Fetch = typeof fetch;
@@ -14,6 +15,32 @@ export async function api(url: string, bearer: string | null, init: RequestInit,
   try { body = await res.json(); } catch { /* not JSON */ }
   if (!res.ok && !body?.error) throw new I18nError('srv.uploadFailed', { reason: `HTTP ${res.status}` });
   return body;
+}
+
+/**
+ * The change tag GapMap puts on its edits (CHANGE_TAG, for example "GapMap"), so the community and the operator can
+ * find, count and patrol them. A tag has to be defined on each wiki first (Special:Tags, done by an administrator), so
+ * it is off until the operator sets it. Without it, MediaWiki still marks every edit made through the OAuth client
+ * with a tag naming the client.
+ */
+export const changeTag = (): string | null => {
+  const v = (process.env.CHANGE_TAG ?? '').trim();
+  return /^[^\u0000-\u001f|,#<>[\]{}]{1,80}$/.test(v) ? v : null;
+};
+
+/**
+ * Send a write with the tag. If the wiki does not accept the tag (not defined there, or not active), the person's
+ * contribution still goes through without it and the operator sees a warning in the log, instead of the person being
+ * told their upload failed over our bookkeeping.
+ */
+export async function withTag(send: (tags: string | null) => Promise<any>): Promise<any> {
+  const tag = changeTag();
+  const d = await send(tag);
+  if (tag && d?.error && ['badtags', 'tags-apply-not-allowed-one', 'tags-apply-not-allowed-multi'].includes(d.error.code)) {
+    securityLog('change_tag_rejected', { tag, code: d.error.code });
+    return send(null);
+  }
+  return d;
 }
 
 /** Turn a MediaWiki error code into a message the photographer can act on. */
@@ -59,6 +86,7 @@ export interface Uploaded { filename: string; url: string }
  */
 export async function uploadFile(o: { api: string; bearer: string; filename: string; bytes: Uint8Array; text: string; comment: string }, doFetch: Fetch = fetch): Promise<Uploaded> {
   const token = await editToken(o.api, o.bearer, doFetch);
+  const build = (tags: string | null) => {
   const form = new FormData();
   form.set('action', 'upload');
   form.set('format', 'json');
@@ -69,7 +97,10 @@ export async function uploadFile(o: { api: string; bearer: string; filename: str
   form.set('watchlist', 'nochange');
   form.set('token', token);
   form.set('file', new Blob([o.bytes as BlobPart], { type: 'image/jpeg' }), o.filename);
-  const d = await api(o.api, o.bearer, { method: 'POST', body: form }, doFetch);
+  if (tags) form.set('tags', tags);
+  return form;
+  };
+  const d = await withTag(tags => api(o.api, o.bearer, { method: 'POST', body: build(tags) }, doFetch));
   if (d?.error) throw failure(d.error.code, d.error.info);
   const up = d?.upload;
   if (up?.result === 'Success') return { filename: String(up.filename), url: String(up.imageinfo?.descriptionurl ?? '') };

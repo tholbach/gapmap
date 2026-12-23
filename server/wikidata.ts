@@ -1,5 +1,5 @@
 import { I18nError } from '../core/i18n';
-import { api, editToken, failure } from './mediawiki';
+import { api, editToken, failure, withTag } from './mediawiki';
 
 type Fetch = typeof fetch;
 const norm = (s: string) => s.replace(/_/g, ' ').trim().toLowerCase();
@@ -47,11 +47,12 @@ export async function setItemImage(o: { wikidataApi: string; commonsApi: string;
   }
 
   const token = await editToken(o.wikidataApi, o.bearer, doFetch);
-  const body = new URLSearchParams({
+  const body = (tags: string | null) => new URLSearchParams({
+    ...(tags ? { tags } : {}),
     action: 'wbcreateclaim', entity: o.qid, property: prop, snaktype: 'value', value: JSON.stringify(o.filename),
     summary: o.comment, token, format: 'json', formatversion: '2', ...(entity.lastrevid ? { baserevid: String(entity.lastrevid) } : {}),
   });
-  const d = await api(o.wikidataApi, o.bearer, { method: 'POST', body }, doFetch);
+  const d = await withTag(tags => api(o.wikidataApi, o.bearer, { method: 'POST', body: body(tags) }, doFetch));
   if (d?.error) throw failure(d.error.code, d.error.info);
   return 'set';
 }
