@@ -23,6 +23,78 @@ test.describe('first run', () => {
   });
 });
 
+test.describe('shareable views', () => {
+  test.beforeEach(async ({ page }) => { await skipWelcome(page); });
+
+  test('the address bar follows the map and the open item, and the link brings the same view back', async ({ page }) => {
+    await exploreReady(page);
+    await expect.poll(() => new URL(page.url()).search).toMatch(/^\?lat=-?[\d.]+&lon=-?[\d.]+&z=[\d.]+$/);
+    await page.locator('#gap-btn').click();
+    await expect(page.locator('#sheet')).toBeVisible();
+    await expect.poll(() => new URL(page.url()).searchParams.get('item')).toMatch(/^Q10\d$/);
+    const link = page.url();
+    await page.locator('#sh-close').click();
+    await expect.poll(() => new URL(page.url()).searchParams.has('item')).toBe(false);
+    await page.goto(link);                                                    // somebody else opens the link
+    await expect(page.locator('#sheet')).toBeVisible();
+    await expect(page.locator('#sh-label')).toHaveText(/Test (Chapel|Fountain|Bridge)/);
+  });
+
+  test('a link with a position and an item opens that item on that spot', async ({ page }) => {
+    await page.goto('/?lat=40.4180&lon=-3.7020&z=16&item=Q201');
+    await expect(page.locator('#sh-label')).toHaveText('Test Museum');
+    await expect(page.locator('#sheet .hero')).toBeVisible();                  // a place that already has a photo
+  });
+
+  test('a link with only an item finds the place by itself', async ({ page }) => {
+    await page.goto('/?item=Q102');
+    await expect(page.locator('#sh-label')).toHaveText('Test Fountain');
+    expect(await page.evaluate(() => (window as any).__gapmap.map?.getZoom?.() ?? 16)).toBeGreaterThan(14);
+  });
+
+  test('says so when the item is not on the map, and ignores nonsense in the link', async ({ page }) => {
+    await page.goto('/?lat=40.4168&lon=-3.7038&z=16&item=Q999');
+    await expect(page.locator('#status')).toContainText('Q999 is not on this map');
+    await expect(page.locator('#sheet')).toBeHidden();
+    await page.goto('/?lat=999&lon=abc&item=<script>');
+    await expect(chip(page, 'all')).toHaveText('5');                            // fell back to the normal start
+    await expect(page.locator('#sheet')).toBeHidden();
+  });
+
+  test('the link button copies the link of the open item', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/?lat=40.4170&lon=-3.7040&z=17&item=Q101');
+    await expect(page.locator('#sh-label')).toHaveText('Test Chapel');
+    await page.locator('#sh-share').click();
+    await expect(page.locator('#status')).toContainText('Link copied');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(new URL(copied).searchParams.get('item')).toBe('Q101');
+    expect(new URL(copied).pathname).toBe('/');
+  });
+
+  test('works inside a campaign: the link keeps the campaign, the view and the item, and skips the welcome card', async ({ page }) => {
+    await page.goto('/');
+    seedCampaign('.e2e/gapmap.db', 'linked', 'organizer', { title: 'Linked hunt', description: 'Find them.', sparql: 'SELECT ?item WHERE { ?item wdt:P31 wd:Q12280 } LIMIT 50', props: ['P18'], start: { lat: CENTER.lat, lon: CENTER.lon, zoom: 12 } }, placeItems());
+    await page.goto('/c/linked?lat=40.4120&lon=-3.7100&z=17&item=Q103');
+    await expect(page.locator('#sh-label')).toHaveText('Test Bridge');
+    await expect(page.locator('#intro')).toBeHidden();
+    expect(new URL(page.url()).pathname).toBe('/c/linked');
+    expect(new URL(page.url()).searchParams.get('item')).toBe('Q103');
+    await page.locator('#sh-close').click();
+    await expect.poll(() => new URL(page.url()).searchParams.has('item')).toBe(false);
+    expect(new URL(page.url()).pathname).toBe('/c/linked');
+    await expect.poll(() => new URL(page.url()).searchParams.get('z')).toBe('17');          // the view stays in the link
+    await page.goto('/c/linked');                                              // no view in the link: the campaign's own start and welcome card
+    await expect(page.locator('#intro')).toBeVisible();
+  });
+
+  test('pages without a map carry no view in their address', async ({ page }) => {
+    await page.goto('/about');
+    await page.waitForTimeout(500);
+    expect(new URL(page.url()).search).toBe('');
+  });
+});
+
 test.describe('the explore map', () => {
   test.beforeEach(async ({ page }) => { await skipWelcome(page); });
 
@@ -31,6 +103,29 @@ test.describe('the explore map', () => {
     await expect(chip(page, 'missing')).toHaveText('3');
     await expect(chip(page, 'done')).toHaveText('2');
     await expect(page.locator('#title')).toHaveText('GapMap');
+  });
+
+  test('says clearly that the places are being loaded from Wikidata, counts the seconds, and says when it is slow', async ({ page }) => {
+    await mockWorld(page);
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    await page.route('https://query.wikidata.org/sparql*', async r => { await gate; await r.fallback(); });
+    await page.clock.install();
+    await page.goto('/');
+    const panel = page.locator('#loading');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('Loading places from Wikidata');
+    await expect(panel).toContainText('Wikimedia');                                   // where the data comes from, in plain words
+    await expect(panel).toContainText('not stored by GapMap');
+    await expect(page.locator('#ld-slow')).toBeHidden();                              // not yet slow
+    await page.clock.fastForward(3000);
+    await expect(page.locator('#ld-time')).toHaveText(/^[2-4] s$/);                   // the seconds are counted
+    await page.clock.fastForward(7000);
+    await expect(page.locator('#ld-slow')).toBeVisible();
+    await expect(page.locator('#ld-slow')).toContainText('up to a minute');
+    release();
+    await expect(page.locator('#filters [data-f=all] b')).toHaveText('5');
+    await expect(panel).toBeHidden();                                                 // gone when the data is there
   });
 
   test('the main controls have accessible names', async ({ page }) => {
@@ -58,6 +153,17 @@ test.describe('the explore map', () => {
       await expect(page.locator('#sh-sub')).toContainText('a place for testing');
       await page.locator('#sh-close').click();
       await expect(page.locator('#sheet')).toBeHidden();
+    });
+
+    test('the position is live: walking changes the distance shown for the open place, without pressing anything', async ({ page, context }) => {
+      await exploreReady(page);
+      await page.locator('#gap-btn').click();                                  // Test Chapel, about 25 m from the start
+      await expect(page.locator('#sh-label')).toHaveText(PLACES.Q101.name);
+      const first = await page.locator('#sh-sub').innerText();
+      expect(first).toMatch(/\d+ ?m/);
+      await context.setGeolocation({ latitude: CENTER.lat + 0.01, longitude: CENTER.lon });     // about 1.1 km north
+      await expect(page.locator('#sh-sub')).toContainText(/km/);
+      expect(await page.locator('#sh-sub').innerText()).not.toBe(first);
     });
 
     test('credits the photographer for Commons images, next to the image', async ({ page }) => {
@@ -218,6 +324,76 @@ test.describe('the explore map', () => {
       await page.reload();
       await expect(chip(page, 'all')).toHaveText('5');
       await expect(chip(page, 'missing')).toHaveText('2');                          // the data still says "no photo", this device remembers
+    });
+
+    test.describe('linking a nearby Commons photo to the item', () => {
+      const me = (page: Page, o: { uploadTarget: string; canUpload?: boolean; user?: string | null }) =>
+        page.route('**/api/me', r => r.fulfill({ json: { user: o.user === undefined ? 'Tester' : o.user, devLogin: false, canUpload: o.canUpload ?? true, uploadTarget: o.uploadTarget } }));
+      async function openMissing(page: Page) { await exploreReady(page); await page.locator('#gap-btn').click(); await expect(page.locator('#nearby .thumbs figure')).toHaveCount(1); }
+
+      test('is a careful two-step action: look, tick that you checked, then confirm; only the link is sent', async ({ page }) => {
+        await me(page, { uploadTarget: 'prod' });
+        let call: { qid: string; filename: string; existing?: boolean } | null = null;
+        await page.route('**/api/item-image', async r => { call = r.request().postDataJSON(); await r.fulfill({ json: { status: 'set' } }); });
+        await openMissing(page);
+        await expect(chip(page, 'missing')).toHaveText('3');
+        await page.locator('#nearby .link-btn').click();
+        const box = page.locator('#nearby .link-box');
+        await expect(box).toBeVisible();
+        await expect(box).toContainText('Only the link is written');
+        await expect(page.locator('#lk-go')).toBeDisabled();                       // nothing happens without the tick
+        expect(call).toBeNull();
+        await page.locator('#lk-ok').check();
+        await page.locator('#lk-go').click();
+        await expect(page.locator('#lk-msg')).toContainText('Linked');
+        expect(call).toEqual({ qid: expect.stringMatching(/^Q10\d$/), filename: 'Nearby one.jpg', existing: true });
+        await expect(chip(page, 'missing')).toHaveText('2');                       // the place turns to "has photo" right away
+      });
+
+      test('the buttons are equally tall and line up, however long the credit under each photo is', async ({ page }) => {
+        await me(page, { uploadTarget: 'prod' });
+        const px = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+        const info = (name: string, artist: string) => ({ title: `File:${name}.jpg`, coordinates: [{ lat: 40.4171, lon: -3.7041 }], categories: [], imageinfo: [{ thumburl: px, descriptionurl: `https://commons.wikimedia.org/wiki/File:${name}.jpg`, extmetadata: { Artist: { value: artist }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] });
+        await page.route('https://commons.wikimedia.org/w/api.php*', async (r, next) => {
+          if (new URL(r.request().url()).searchParams.get('generator') !== 'geosearch') return r.fallback();
+          await r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ query: { pages: { 1: info('Short', 'Jo'), 2: info('Long', 'An Extremely Long Photographer Name With Many Words And Even More Words') } } }) });
+        });
+        await exploreReady(page);
+        await page.locator('#gap-btn').click();
+        const buttons = page.locator('#nearby .link-btn');
+        await expect(buttons).toHaveCount(2);
+        // both read in one go, so the sheet sliding in cannot shift one between two measurements
+        const [a, b] = await page.locator('#nearby .link-btn').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { y: r.top, h: r.height }; }));
+        expect(a.h).toBeCloseTo(b.h, 0);
+        expect(a.y).toBeCloseTo(b.y, 0);
+      });
+
+      test('cancel changes nothing, and a refusal from the server is shown with the button usable again', async ({ page }) => {
+        await me(page, { uploadTarget: 'prod' });
+        let calls = 0;
+        await page.route('**/api/item-image', r => { calls++; return r.fulfill({ status: 422, json: { error: 'That photo is not tagged close enough to this item, so it was not linked.' } }); });
+        await openMissing(page);
+        await page.locator('#nearby .link-btn').click();
+        await page.locator('#lk-no').click();
+        await expect(page.locator('#nearby .link-box')).toBeHidden();
+        expect(calls).toBe(0);
+        await page.locator('#nearby .link-btn').click();
+        await page.locator('#lk-ok').check();
+        await page.locator('#lk-go').click();
+        await expect(page.locator('#lk-msg')).toContainText('not tagged close enough');
+        await expect(page.locator('#lk-go')).toBeEnabled();
+        await expect(chip(page, 'missing')).toHaveText('3');
+      });
+
+      test('is not offered when signed out, when uploads are off, or on the test wikis', async ({ page }) => {
+        for (const o of [{ uploadTarget: 'prod', user: null, canUpload: false }, { uploadTarget: 'prod', canUpload: false }, { uploadTarget: 'test' }]) {
+          await page.unroute('**/api/me').catch(() => {});
+          await me(page, o);
+          await page.goto('/');
+          await openMissing(page);
+          await expect(page.locator('#nearby .link-btn')).toHaveCount(0);
+        }
+      });
     });
 
     test('a test upload does not change the real map', async ({ page }) => {

@@ -49,6 +49,10 @@ export async function mockWorld(page: Page, opts: { photon?: unknown[]; hostile?
   // Wikidata API: names, descriptions and the item's own Commons category.
   await page.route('https://www.wikidata.org/w/api.php*', r => {
     const u = new URL(r.request().url()).searchParams;
+    if (u.get('action') === 'wbgetclaims') {                                    // where is this item (for a link that names only the item)?
+      const p = (PLACES as Record<string, { lat: number; lon: number }>)[u.get('entity') ?? ''];
+      return json(r, { claims: p ? { P625: [{ mainsnak: { datavalue: { value: { latitude: p.lat, longitude: p.lon } } } }] } : {} });
+    }
     const ids = (u.get('ids') ?? '').split('|').filter(Boolean);
     const entities = Object.fromEntries(ids.map(id => {
       const place = (PLACES as Record<string, { name: string }>)[id];

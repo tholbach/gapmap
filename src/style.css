@@ -53,7 +53,7 @@
     --shadow-2: 0 2px 4px rgba(0, 0, 0, .4), 0 10px 30px rgba(0, 0, 0, .5);
     --shadow-3: 0 4px 10px rgba(0, 0, 0, .4), 0 20px 50px rgba(0, 0, 0, .6);
   }
-  .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }
+  .maplibregl-map .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }
 }
 
 * { box-sizing: border-box; }
@@ -123,6 +123,20 @@ input[type=checkbox] { accent-color: var(--brand); width: 18px; height: 18px; }
 #status { position: fixed; z-index: 4; top: calc(var(--bar-h) + 50px); left: 50%; transform: translateX(-50%); max-width: min(90vw, 440px); display: none;
   padding: 9px 18px; border-radius: 999px; background: rgba(16, 33, 28, .88); color: #fff; font-size: 14px; font-weight: 600; text-align: center; box-shadow: var(--shadow-2); backdrop-filter: blur(10px); }
 #status[style*="block"] { animation: pop .35s var(--spring); }
+/* The "loading from Wikidata" panel: bigger than a toast on purpose, because this wait can last up to a minute. */
+#loading { position: fixed; z-index: 4; top: calc(var(--bar-h) + 50px); left: 50%; transform: translateX(-50%); width: min(92vw, 400px);
+  padding: 12px 16px 14px; border-radius: 18px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); box-shadow: var(--shadow-2); animation: ld-in .3s ease-out; }
+#loading[hidden] { display: none; }
+#loading .ld-row { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+#loading .ld-row strong { flex: 1; }
+#loading #ld-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; }
+#loading .ld-spin { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--brand-soft); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+#loading .ld-bar { height: 4px; margin: 10px 0 8px; border-radius: 2px; background: var(--brand-soft); overflow: hidden; }
+#loading .ld-bar i { display: block; height: 100%; width: 35%; border-radius: 2px; background: var(--brand-grad); animation: ld-slide 1.4s ease-in-out infinite; }
+#loading p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+#loading p + p { margin-top: 6px; color: var(--fg); font-weight: 600; }
+@keyframes ld-in { from { opacity: 0; transform: translateX(-50%) translateY(-8px); } to { opacity: 1; transform: translateX(-50%); } }
+@keyframes ld-slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
 
 /* ---------- filters ---------- */
 #filters { position: fixed; z-index: 4; top: var(--bar-h); left: 10px; display: flex; gap: 6px; max-width: calc(100vw - 20px); overflow-x: auto; padding: 4px 2px 8px; scrollbar-width: none; }
@@ -136,10 +150,12 @@ input[type=checkbox] { accent-color: var(--brand); width: 18px; height: 18px; }
 #filters .dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .22); }
 #filters .dot.m { background: #ff5a36; } #filters .dot.d { background: #2e9e62; }
 
-.maplibregl-ctrl-top-right { top: calc(var(--bar-h) + 46px); right: 4px; }
+/* The ".maplibregl-map" prefix matters: in the production build MapLibre's own stylesheet comes AFTER this one, and its
+   "top: 0" would otherwise win and put the zoom buttons under the header and the filters. */
+.maplibregl-map .maplibregl-ctrl-top-right { top: calc(var(--bar-h) + 46px); right: 4px; }
 .maplibregl-ctrl-group { border-radius: 18px !important; overflow: hidden; background: var(--glass) !important; border: 1px solid var(--glass-line); box-shadow: var(--shadow-1) !important; backdrop-filter: blur(14px); }
 .maplibregl-ctrl-group button { width: 40px !important; height: 40px !important; }
-.maplibregl-ctrl-attrib { border-radius: 12px 0 0 0; background: var(--glass) !important; }
+.maplibregl-map .maplibregl-ctrl-attrib { border-radius: 12px 0 0 0; background: var(--glass) !important; }
 
 /* ---------- bottom actions: the big "nearest gap" button ---------- */
 #actions { position: fixed; z-index: 4; left: 0; right: 0; bottom: calc(40px + env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: center; gap: 10px; pointer-events: none; }
@@ -211,9 +227,9 @@ body:has(#drawer:not([hidden])) #welcome { display: none; }
 #sheet .pill-btn:active { transform: scale(.95); }
 #sheet .poi-h3 { margin: 20px 0 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 800; }
 #sheet .thumbs { display: flex; gap: 10px; overflow-x: auto; padding: 8px 0; }
-#sheet .thumbs figure { flex: none; margin: 0; width: 132px; }
+#sheet .thumbs figure { flex: none; margin: 0; width: 132px; display: flex; flex-direction: column; }
 #sheet .thumbs img { height: 88px; width: 100%; object-fit: cover; border-radius: 14px; display: block; box-shadow: var(--shadow-1); }
-#sheet .thumbs figcaption { margin-top: 5px; line-height: 1.25; }
+#sheet .thumbs figcaption { margin-top: 5px; line-height: 1.25; flex: 1 1 auto; }
 .credit { color: var(--muted); font-size: 12px; font-weight: 500; overflow-wrap: break-word; }
 .credit a { color: var(--muted); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
 .credit a:hover { color: var(--accent); }
@@ -343,7 +359,7 @@ dialog.confirm .btn { margin: 0; }
   #bar { right: auto; width: 420px; }
   #filters { top: calc(env(safe-area-inset-top) + 14px); left: 442px; max-width: calc(100vw - 520px); }
   .maplibregl-ctrl-top-right { top: calc(env(safe-area-inset-top) + 14px); }
-  #status { top: calc(env(safe-area-inset-top) + 66px); left: calc(50% + 210px); }
+  #status, #loading { top: calc(env(safe-area-inset-top) + 66px); left: calc(50% + 210px); }
   #sheet, #list { left: 10px; right: auto; top: var(--bar-h); bottom: 10px; width: 420px; max-height: none; }
   #sheet .poi-head::before { display: none; }
   #sheet .hero img { max-height: 300px; }
@@ -383,7 +399,7 @@ dialog.confirm .btn { margin: 0; }
 #search-results .txt { display: flex; flex-direction: column; min-width: 0; }
 #search-results .txt b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #search-results .sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body:has(#search-panel:not([hidden])) #filters, body:has(#search-panel:not([hidden])) #welcome, body:has(#search-panel:not([hidden])) #actions, body:has(#search-panel:not([hidden])) #status { display: none; }
+body:has(#search-panel:not([hidden])) #filters, body:has(#search-panel:not([hidden])) #welcome, body:has(#search-panel:not([hidden])) #actions, body:has(#search-panel:not([hidden])) #status, body:has(#search-panel:not([hidden])) #loading { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (min-width: 800px) { #search-panel { right: auto; width: 420px; } }
 
@@ -474,3 +490,18 @@ body:has(#sheet:not([hidden])) #intro, body:has(#list:not([hidden])) #intro, bod
 .langlist button:hover, .langlist button:focus-visible { background: var(--brand-soft); }
 .langlist small { color: var(--muted); margin-left: 6px; }
 .desc-row + [data-add], .desc-row + .pill-btn { margin-top: 10px; }
+
+/* Linking a nearby Commons photo to the item: deliberately a two-step action */
+#sheet .link-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 34px; margin-top: 8px; padding: 0 10px; white-space: nowrap; border: 0; border-radius: 999px;
+  font: inherit; font-size: .8rem; font-weight: 700; color: var(--accent); background: var(--brand-soft); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--brand) 35%, transparent);
+  cursor: pointer; transition: background .2s, color .2s, transform .2s var(--spring), box-shadow .2s; }
+#sheet .link-btn:hover { background: var(--brand-grad); color: #fff; box-shadow: var(--shadow-1); transform: translateY(-1px); }
+#sheet .link-btn:active { transform: scale(.95); }
+#sheet .link-box { margin-top: 12px; padding: 14px; border-radius: 20px; background: var(--brand-soft); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--brand) 30%, transparent); animation: lk-in .25s ease-out; }
+@keyframes lk-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { #sheet .link-box { animation: none; } }
+#sheet .link-box h4 { margin: 0 0 10px; font-size: 1.02rem; }
+#sheet .link-big { width: 100%; max-height: 240px; object-fit: cover; border-radius: 14px; display: block; box-shadow: var(--shadow-1); }
+#sheet .link-check { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0; padding: 10px 12px; border-radius: 14px; background: var(--surface); font-weight: 600; cursor: pointer; }
+#sheet .link-check input { flex: none; margin-top: 2px; }
+#sheet .link-actions { display: flex; gap: 8px; flex-wrap: wrap; }

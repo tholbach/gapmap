@@ -8,6 +8,7 @@ import { LICENCES, fileName } from '../core/upload';
 import { creditHtml } from './credit';
 import type { Item } from '../core/types';
 import { t, tn, errText, type Key } from '../core/i18n';
+import { linkExistingImage } from './api';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const WARN_M = 150;
@@ -35,17 +36,58 @@ export interface PhotoDraft {
   setImage: boolean;
 }
 
+export interface NearbyOptions {
+  /** Offer "link this photo to the item". Only for a signed-in person who may edit, and only for items without an image. */
+  linkable?: boolean;
+  /** Called after a photo was linked as the item's image. */
+  onLinked?: (filename: string) => void;
+}
+
 /** Existing Commons photos near an item (also acts as the duplicate check). */
-export async function mountNearby(el: HTMLElement, it: Item) {
+export async function mountNearby(el: HTMLElement, it: Item, opts: NearbyOptions = {}) {
   el.innerHTML = `<div class="hint">${t('nb.checking')}</div>`;
   try {
     const files = await nearbyFiles(it.lat, it.lon, 100);
     if (!files.length) { el.innerHTML = `<div class="hint">${t('nb.none')}</div>`; return; }
     el.innerHTML = `<div class="hint">${tn('nb.count', files.length, { plus: files.length >= 12 ? '+' : '' })}</div>
-      <div class="thumbs">${files.map(f => `<figure><a href="${esc(f.page)}" target="_blank" rel="noopener" title="${esc(f.title)} (${f.distance} m)"><img loading="lazy" src="${esc(f.thumb)}" alt="${esc(f.title)}"></a><figcaption>${creditHtml(f.credit, true)}</figcaption></figure>`).join('')}</div>`;
+      <div class="thumbs">${files.map((f, i) => `<figure><a href="${esc(f.page)}" target="_blank" rel="noopener" title="${esc(f.title)} (${f.distance} m)"><img loading="lazy" src="${esc(f.thumb)}" alt="${esc(f.title)}"></a><figcaption>${creditHtml(f.credit, true)}</figcaption>${opts.linkable ? `<button class="link-btn" type="button" data-i="${i}" title="${esc(t('link.btnTitle'))}"><span aria-hidden="true">🔗</span> ${t('link.btn')}</button>` : ''}</figure>`).join('')}</div>
+      <div class="link-box" hidden></div>`;
+    if (!opts.linkable) return;
+    const box = el.querySelector<HTMLElement>('.link-box')!;
+    el.querySelectorAll<HTMLButtonElement>('.link-btn').forEach(b => b.addEventListener('click', () => confirmLink(box, it, files[+b.dataset.i!], opts)));
   } catch (e) {
     el.innerHTML = `<div class="hint">${t('nb.fail', { msg: esc(errText(e)) })}</div>`;
   }
+}
+
+/**
+ * Linking somebody else's photo to the item is a public edit under the person's name, and a wrong match is easy to make
+ * (a photo of the street is not a photo of the church). So it is never one tap: the person sees the photo large, reads
+ * what will be written, and has to tick that they checked it before the button works.
+ */
+function confirmLink(box: HTMLElement, it: Item, f: { title: string; thumb: string; page: string }, opts: NearbyOptions) {
+  box.hidden = false;
+  box.innerHTML = `<h4>${t('link.title', { label: esc(it.label) })}</h4>
+    <a href="${esc(f.page)}" target="_blank" rel="noopener"><img class="link-big" src="${esc(f.thumb)}" alt="${esc(f.title)}"></a>
+    <p class="hint">${t('link.explain', { qid: esc(it.qid) })}</p>
+    <label class="link-check"><input type="checkbox" id="lk-ok"> <span>${t('link.check', { label: esc(it.label) })}</span></label>
+    <div class="link-actions"><button class="btn" id="lk-go" type="button" disabled>${t('link.confirm')}</button>
+      <button class="btn alt" id="lk-no" type="button">${t('link.cancel')}</button></div><div id="lk-msg" class="hint" role="status"></div>`;
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  const ok = box.querySelector<HTMLInputElement>('#lk-ok')!, go = box.querySelector<HTMLButtonElement>('#lk-go')!, msg = box.querySelector<HTMLElement>('#lk-msg')!;
+  ok.onchange = () => { go.disabled = !ok.checked; };
+  box.querySelector<HTMLButtonElement>('#lk-no')!.onclick = () => { box.hidden = true; box.innerHTML = ''; };
+  go.onclick = async () => {
+    go.disabled = true; ok.disabled = true;
+    try {
+      const r = await linkExistingImage(it.qid, f.title);
+      if (r.status === 'set') { msg.textContent = t('link.done'); box.querySelectorAll('button').forEach(b => { (b as HTMLButtonElement).disabled = true; }); opts.onLinked?.(f.title); }
+      else { msg.textContent = t('link.has'); }
+    } catch (e) {
+      msg.textContent = t('link.failed', { reason: errText(e) });
+      go.disabled = !ok.checked; ok.disabled = false;
+    }
+  };
 }
 
 type Pos = { lat: number; lon: number } | null;

@@ -46,6 +46,10 @@ export const removeMapItem = (slug: string, qid: string) => fetch(`/api/maps/${e
 export async function setItemImage(qid: string, filename: string): Promise<{ status: 'set' | 'has' }> {
   return j<{ status: 'set' | 'has' }>(await fetch('/api/item-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qid, filename }) }));
 }
+/** Link a photo that is already on Commons (taken by anybody, near the item) as the item's image. The server checks the distance. */
+export async function linkExistingImage(qid: string, filename: string): Promise<{ status: 'set' | 'has' }> {
+  return j<{ status: 'set' | 'has' }>(await fetch('/api/item-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qid, filename, existing: true }) }));
+}
 export interface UploadResult { filename: string; url: string }
 /** Send one cleaned photo and its details. The custom header is what tells the server this is our own page asking. */
 export async function uploadPhoto(file: Blob, meta: object): Promise<UploadResult> {

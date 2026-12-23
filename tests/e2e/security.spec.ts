@@ -113,6 +113,16 @@ test.describe('security headers and policy', () => {
 });
 
 test.describe('the built app', () => {
+  test('on a phone the zoom buttons sit below the header and the filters (MapLibre\'s stylesheet comes last in the build and must not win)', async ({ page }) => {
+    await mockWorld(page);
+    await page.goto('/');
+    await expect(page.locator('#filters [data-f=all] b')).toHaveText('5');
+    const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
+    const bar = await box('#bar'), filters = await box('#filters'), zoom = await box('.maplibregl-ctrl-top-right .maplibregl-ctrl-group');
+    expect(zoom.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    expect(zoom.y).toBeGreaterThanOrEqual(filters.y + filters.height - 2);
+  });
+
   test('Commons pictures load from every host Wikimedia uses for them (thumbnails come from thumb.wikimedia.org)', async ({ page }) => {
     await mockWorld(page);
     await watchCsp(page);

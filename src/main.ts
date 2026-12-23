@@ -22,6 +22,8 @@ import { itemCommonsCategory } from '../core/categories';
 import { addPinImages, COLORS } from './pins';
 import { errText, getLang, LANGS, t, type Key } from '../core/i18n';
 import { applyStatic, chooseLang, initLang } from './i18n';
+import { isMapPath, parseView, viewQuery, type View } from '../core/view';
+import { wmFetch } from '../core/http';
 import { arrow, bearing, directionsUrl, distanceM, formatDistance } from '../core/geo';
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -68,6 +70,30 @@ function status(msg: string, ms = 0) {
   const el = $('status');
   el.textContent = msg; el.style.display = msg ? 'block' : 'none';
   if (ms) setTimeout(() => { if (el.textContent === msg) el.style.display = 'none'; }, ms);
+}
+
+/**
+ * The "loading from Wikidata" panel. Wikidata answers at its own pace (sometimes up to a minute), so say clearly where the
+ * data comes from, count the seconds, and say when it is slow. The map stays usable meanwhile.
+ */
+let loadingTimer: ReturnType<typeof setInterval> | null = null;
+function startLoading(kind: 'explore' | 'campaign' | 'refresh') {
+  stopLoading();
+  status('');
+  const el = $('loading'), started = Date.now();
+  $('ld-title').textContent = t(kind === 'explore' ? 'load.explore' : kind === 'campaign' ? 'load.campaign' : 'load.refresh');
+  $('ld-note').textContent = t('load.note');
+  const slow = $('ld-slow');
+  slow.textContent = t('load.slow');
+  const tick = () => { const s = Math.floor((Date.now() - started) / 1000); $('ld-time').textContent = t('load.seconds', { s }); slow.hidden = s < 8; };
+  tick();
+  el.hidden = false;
+  loadingTimer = setInterval(tick, 1000);
+}
+function stopLoading() {
+  if (loadingTimer) clearInterval(loadingTimer);
+  loadingTimer = null;
+  $('loading').hidden = true;
 }
 
 const state = (it: Item) => {
@@ -135,9 +161,38 @@ function showIntro(force = false) {
   el.querySelector('#intro-go')!.addEventListener('click', () => { dismiss(); $('gap-btn').click(); });
 }
 
+// ---- shareable views: the address bar always says where the map looks and which item is open ----
+let selectedQid: string | null = null;
+let urlOn = false;                       // off while a page is being set up, so a half-built view never overwrites the link
+let linked: View = {};                   // the view the opened link asked for (only while it is being applied)
+
+function syncUrl() {
+  if (!urlOn || !isMapPath(location.pathname)) return;
+  const c = map.getCenter();
+  const next = location.pathname + viewQuery({ lat: c.lat, lon: c.lng, zoom: map.getZoom(), item: selectedQid ?? undefined });
+  if (next !== location.pathname + location.search) history.replaceState(history.state, '', next);
+}
+
+/** Where an item is, for a link that names only the item. */
+async function itemPosition(qid: string): Promise<{ lat: number; lon: number } | null> {
+  try {
+    const r = await wmFetch(`https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: 'wbgetclaims', entity: qid, property: 'P625', format: 'json', origin: '*' })}`);
+    const v = (await r.json())?.claims?.P625?.[0]?.mainsnak?.datavalue?.value;
+    return typeof v?.latitude === 'number' && typeof v?.longitude === 'number' ? { lat: v.latitude, lon: v.longitude } : null;
+  } catch { return null; }
+}
+
+/** Open the item a link names, once the items are loaded. An item that is not on this map is said so, not guessed at. */
+function openLinkedItem(v: View) {
+  if (!v.item) return;
+  const it = items.find(i => i.qid === v.item);
+  if (!it) return status(t('view.itemGone', { qid: v.item }), 6000);
+  showSheet(it, v.lat === undefined ? 16 : undefined);
+}
+
 async function load() {
   try {
-    status(campaign ? t('status.loadCampaign') : t('status.loading'));
+    if (campaign) startLoading('campaign');
     if (campaign) {
       if (items.length) return status('');
       const r = await api.getItems(campaign.slug);
@@ -148,16 +203,18 @@ async function load() {
         const b = new maplibregl.LngLatBounds();
         items.forEach(i => b.extend([i.lon, i.lat]));
         // Keep the creator's starting point unless the user has GPS (handled by locate()).
-        if (!userLocated && campaign.startMode !== 'view') map.fitBounds(b, { padding: 60, maxZoom: 16, duration: 0 });
+        if (!userLocated && campaign.startMode !== 'view' && linked.lat === undefined) map.fitBounds(b, { padding: 60, maxZoom: 16, duration: 0 });
       }
     } else {
       await loadExplore();
       return;
     }
     render();
-    if (campaign && !isPrivate()) showIntro();
+    if (campaign && !isPrivate() && !linked.item) showIntro();
   } catch (e) {
     status(errText(e));
+  } finally {
+    if (campaign) stopLoading();
   }
 }
 
@@ -168,7 +225,7 @@ let exploreZoom = 0, exploreTruncated = false;
 let exploreAbort: AbortController | null = null;
 
 const inside = (inner: Box, outer: Box) => inner.west >= outer.west && inner.east <= outer.east && inner.south >= outer.south && inner.north <= outer.north;
-const resetExplore = () => { exploreAbort?.abort(); exploreAbort = null; exploreBox = null; exploreTruncated = false; };
+const resetExplore = () => { exploreAbort?.abort(); exploreAbort = null; exploreBox = null; exploreTruncated = false; stopLoading(); };
 
 async function loadExplore() {
   const z = map.getZoom();
@@ -186,16 +243,18 @@ async function loadExplore() {
   const want: Box = { west: view.west - padX, east: view.east + padX, south: view.south - padY, north: view.north + padY };
   exploreAbort?.abort();
   const ctl = exploreAbort = new AbortController();
-  status(t('status.loadingItems'));
+  startLoading('explore');
   try {
     const r = await loadArea(want, props, { signal: ctl.signal });
     if (ctl.signal.aborted) return;
+    stopLoading();
     items = r.items; applyUploads(items); exploreBox = want; exploreZoom = z; exploreTruncated = r.truncated;
     render();
     if (r.truncated) status(t('status.tooMany'), 5000);
     else status(t('status.nearbyCount', { n: items.length }), 2000);
   } catch (e) {
-    if ((e as Error).name === 'AbortError') return;
+    if ((e as Error).name === 'AbortError') return;      // a newer load took over (and shows its own panel)
+    stopLoading();
     status(errText(e));
   }
 }
@@ -252,6 +311,7 @@ map.on('load', () => {
   route();
 });
 map.on('moveend', scheduleLoad);
+map.on('moveend', syncUrl);
 
 const NO_PHOTO_LINES: Key[] = ['sheet.noPhoto.0', 'sheet.noPhoto.1', 'sheet.noPhoto.2', 'sheet.noPhoto.3'];
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -260,6 +320,7 @@ const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >
 function showSheet(it: Item, zoom?: number) {
   const sheet = $('sheet');
   $('list').hidden = true; $('drawer').hidden = true;
+  selectedQid = it.qid; syncUrl();
   const st = state(it);
   const firstFile = props.map(p => it.have[p]).find(Boolean);
   const mobile = /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -288,6 +349,7 @@ function showSheet(it: Item, zoom?: number) {
         <a class="pill-btn" id="sh-dir" rel="noopener" href="${directionsUrl(it, it.label)}" ${mobile ? '' : 'target="_blank"'}>${t('sheet.directions')}</a>
         <a class="pill-btn" id="sh-wd" target="_blank" rel="noopener" href="https://www.wikidata.org/wiki/${it.qid}">${t('sheet.wikidata')}</a>
         <a class="pill-btn" id="sh-cm" target="_blank" rel="noopener" href="https://commons.wikimedia.org/w/index.php?search=${encodeURIComponent(it.label)}">${t('sheet.commonsSearch')}</a>
+        <button class="pill-btn" id="sh-share" type="button">🔗 ${t('view.copy')}</button>
       </div>
       <div id="map-actions"></div>
       <h3 class="poi-h3">${t('sheet.nearbyHeading')}</h3>
@@ -296,6 +358,11 @@ function showSheet(it: Item, zoom?: number) {
   sheet.hidden = false;
   sheet.scrollTop = 0;
   $('sh-close').onclick = hideSheet;
+  $('sh-share').onclick = async () => {
+    const url = location.href;                                   // already says where we are and which item is open
+    if (mobile && navigator.share) { navigator.share({ title: it.label, url }).catch(() => {}); return; }
+    try { await navigator.clipboard.writeText(url); status(t('view.copied'), 2500); } catch { status(url, 10000); }
+  };
   setSelected(it);
   // bring the pin into the part of the map the sheet does not cover
   padded = true;
@@ -312,7 +379,11 @@ function showSheet(it: Item, zoom?: number) {
       applyUploads(items); render();      // the marker turns green right away (on the current list, which may have been reloaded meanwhile) and stays so after a reload
     },
   });
-  mountNearby($('nearby'), it);
+  mountNearby($('nearby'), it, {
+    // Linking a photo that is already on Commons: only for people who may edit, on the real wikis (a test wiki cannot see real Commons files), and only while the item has no image.
+    linkable: canUpload && uploadTarget === 'prod' && !it.have['P18'],
+    onLinked: filename => { rememberUpload(it.qid, filename); applyUploads(items); render(); confetti(); status(t('link.done'), 5000); },
+  });
   if (firstFile) fileCredit(firstFile).then(c => { const el = document.getElementById('hero-credit'); if (el) el.innerHTML = creditHtml(c); }).catch(() => { /* the file page link stays */ });
   mountMapActions($('map-actions'), it);
 
@@ -325,6 +396,7 @@ function showSheet(it: Item, zoom?: number) {
     else bits.push(it.qid);
     const el = document.getElementById('sh-sub'); if (el) el.innerHTML = bits.join(' · ');
   };
+  refreshSub = sub;
   sub();
   fetchInfo(it.qid).then(info => {
     it.label = info.label; description = info.description; sub();
@@ -405,7 +477,8 @@ function mountMapActions(el: HTMLElement, it: Item) {
 window.addEventListener('keydown', e => { if (e.key === 'Escape') hideSheet(); });
 let padded = false;
 const hideSheet = () => {
-  $('sheet').hidden = true; setSelected(null);
+  $('sheet').hidden = true; setSelected(null); refreshSub = null;
+  selectedQid = null; syncUrl();
   if (padded) { padded = false; map.easeTo({ padding: { bottom: 0, left: 0, top: 0, right: 0 }, duration: 300 }); }
 };
 
@@ -430,16 +503,42 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 let userLocated = false;
 let userPos: { lat: number; lon: number } | null = null;
 let marker: maplibregl.Marker | null = null;
+
+/** Put the blue dot where the phone is. Everything that shows a distance reads `userPos`, so it follows along. */
+function setPosition(p: GeolocationPosition) {
+  userLocated = true;
+  userPos = { lat: p.coords.latitude, lon: p.coords.longitude };
+  marker ??= new maplibregl.Marker({ color: '#2a6df4' });
+  marker.setLngLat([userPos.lon, userPos.lat]).addTo(map);
+}
+
+// ---- live position: once the person has shared it, the dot and all distances keep up while they walk ----
+let watchId: number | null = null;
+let refreshSub: (() => void) | null = null;       // updates the distance line of the open place
+let lastListAt = 0;
+function followPosition() {
+  if (watchId !== null || !navigator.geolocation) return;
+  watchId = navigator.geolocation.watchPosition(p => {
+    setPosition(p);
+    refreshSub?.();
+    // the "nearby" list re-sorts, but not more than every few seconds
+    if (!$('list').hidden && Date.now() - lastListAt > 4000) { lastListAt = Date.now(); showList(); }
+  }, () => { /* a lost signal keeps the last known position */ }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+function stopFollowing() { if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
+// no GPS drain in the background: pause while the page is hidden, resume when it is back
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopFollowing();
+  else if (userPos) followPosition();
+});
+
 function locate() {
   if (!navigator.geolocation) return status(t('status.noGps'), 3000);
   navigator.geolocation.getCurrentPosition(p => {
-    userLocated = true;
-    userPos = { lat: p.coords.latitude, lon: p.coords.longitude };
+    setPosition(p);
+    followPosition();
     if (!$('list').hidden) showList();
-    const ll: [number, number] = [p.coords.longitude, p.coords.latitude];
-    marker ??= new maplibregl.Marker({ color: '#2a6df4' });
-    marker.setLngLat(ll).addTo(map);
-    map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 15) });
+    map.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: Math.max(map.getZoom(), 15) });
   }, () => status(t(campaign ? 'status.noPosCampaign' : 'status.noPos'), 3000), { enableHighAccuracy: true, timeout: 8000 });
 }
 $('locate').onclick = locate;
@@ -473,9 +572,10 @@ function drawer() {
   d.querySelector('#about-campaign')?.addEventListener('click', () => { d.hidden = true; showIntro(true); });
   d.querySelectorAll<HTMLElement>('.lang').forEach(b => b.addEventListener('click', () => chooseLang(b.dataset.lang as 'en' | 'es' | 'de')));
   d.querySelector('#refresh')?.addEventListener('click', async () => {
-    d.hidden = true; status(t('status.refreshingNow'));
+    d.hidden = true; startLoading('refresh');
     try { const r = await api.refreshItems(campaign!.slug); items = r.items; applyUploads(items); freshness = r; render(); }
     catch (e) { status(errText(e), 5000); }
+    finally { stopLoading(); }
   });
   d.querySelector('#map-rename')?.addEventListener('click', async () => {
     const name = prompt(t('map.renamePrompt'), campaign!.title)?.trim();
@@ -512,6 +612,8 @@ export function navigate(path: string) { history.pushState(null, '', path); rout
 async function route() {
   await whoami;
   const path = location.pathname;
+  const view = isMapPath(path) ? parseView(location.search) : {};
+  urlOn = false; selectedQid = null; linked = view;
   closeEditor(); closeAbout(); closeLists(); hideSheet(); $('list').hidden = true; $('welcome').hidden = true; $('intro').hidden = true; search.close();
   const onPage = /^\/(new|about|campaigns|maps|c\/[^/]+\/edit)\/?$/.test(path);
   $('filters').hidden = onPage; $('search-btn').hidden = onPage;
@@ -537,14 +639,35 @@ async function route() {
     catch (e) { campaign = null; status(path.startsWith('/m/') && !user ? t('map.loginNeeded') : errText(e), 5000); return; }
     props = campaign.props;
     $('title').textContent = (isPrivate() ? '🔒 ' : '') + campaign.title;
-    if (!userLocated) map.jumpTo({ center: [campaign.start.lon, campaign.start.lat], zoom: campaign.start.zoom });
-    load();
+    if (view.lat !== undefined) map.jumpTo({ center: [view.lon!, view.lat], zoom: view.zoom ?? campaign.start.zoom });   // a link beats the starting point and the GPS
+    else if (!userLocated) map.jumpTo({ center: [campaign.start.lon, campaign.start.lat], zoom: campaign.start.zoom });
+    const mine = campaign;
+    await load();
+    if (campaign !== mine) return;                       // another page took over while loading
+    linked = {}; urlOn = true; openLinkedItem(view); syncUrl();
+    return;
   } else {
     campaign = null; props = DEFAULT_PROPS;
     $('title').textContent = 'GapMap';
+    if (view.lat !== undefined || view.item) { await openSharedExplore(view); return; }
     void startExplore();
     maybeWelcome();
   }
+  urlOn = true; syncUrl();
+}
+
+/** The explore map opened from a link: go where it points (or to the named item), load, and open the item. */
+async function openSharedExplore(v: View) {
+  const my = ++exploreStartSeq;
+  let at = v.lat !== undefined ? { lat: v.lat, lon: v.lon! } : null;
+  if (!at && v.item) at = await itemPosition(v.item);
+  if (my !== exploreStartSeq) return;
+  if (!at) { status(t('view.itemGone', { qid: v.item ?? '' }), 6000); void startExplore(); return; }
+  map.jumpTo({ center: [at.lon, at.lat], zoom: v.zoom ?? 17 });
+  clearTimeout(loadTimer);
+  await load();
+  if (my !== exploreStartSeq) return;
+  linked = {}; urlOn = true; openLinkedItem(v); syncUrl();
 }
 
 const search = mountSearch({
@@ -624,8 +747,7 @@ function acquirePosition(timeout = 6000): Promise<boolean> {
   if (userPos || !navigator.geolocation) return Promise.resolve(!!userPos);
   status(t('status.finding'));
   return new Promise(res => navigator.geolocation.getCurrentPosition(p => {
-    userLocated = true; userPos = { lat: p.coords.latitude, lon: p.coords.longitude };
-    marker ??= new maplibregl.Marker({ color: '#2a6df4' }); marker.setLngLat([userPos.lon, userPos.lat]).addTo(map);
+    setPosition(p); followPosition();
     status(''); res(true);
   }, () => { status(''); res(false); }, { enableHighAccuracy: true, timeout, maximumAge: 30000 }));
 }
