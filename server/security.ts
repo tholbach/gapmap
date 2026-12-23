@@ -94,7 +94,7 @@ export const resetRateLimits = () => buckets.clear();
 
 /** Per minute. Generous for real use (a page load is about a dozen requests), tight for floods and scripts. */
 const SCALE = Math.max(1, Number(process.env.RATE_LIMIT_SCALE ?? 1) || 1);      // only the automated tests raise this
-export const LIMITS = { read: 600 * SCALE, write: 60 * SCALE, auth: 20 * SCALE, expensive: 10 * SCALE, userWrite: 60 * SCALE, uploadPerHourUser: 20 * SCALE, uploadPerHourIp: 40 * SCALE };
+export const LIMITS = { read: 600 * SCALE, write: 60 * SCALE, auth: 20 * SCALE, expensive: 10 * SCALE, userWrite: 60 * SCALE, uploadPerHourUser: 20 * SCALE, uploadPerHourIp: 40 * SCALE, linkPerHourUser: 10 * SCALE };
 
 export const rateLimit: MiddlewareHandler = async (c, next) => {
   const path = new URL(c.req.url).pathname;

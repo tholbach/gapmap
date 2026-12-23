@@ -306,9 +306,16 @@ app.post('/api/item-image', async c => {
   const qid = typeof b?.qid === 'string' && QID_RE.test(b.qid) ? b.qid : null;
   const filename = typeof b?.filename === 'string' ? b.filename.trim() : '';
   if (!qid || !filename || filename.length > 240 || /[\u0000-\u001f#<>[\]{|}]/.test(filename) || filename.includes(':')) return c.json({ error: t('srv.badUpload', {}, lang) }, 400);
+  const existing = b?.existing === true;
+  // Linking somebody else's photo is easier to get wrong than linking your own upload, so it has its own, tighter allowance.
+  if (existing && hit(`link:u:${user}`, LIMITS.linkPerHourUser, 3600_000)) {
+    securityLog('link_rate_limited', { user });
+    return c.json({ error: t('srv.linkRate', {}, lang) }, 429);
+  }
   try {
-    const status = await setItemImage({ wikidataApi: WIKIDATA_API, commonsApi: COMMONS_API, bearer: access.token, account: access.account, qid, filename, comment: editSummary('Added image') });
-    securityLog('item_image', { user, qid, status, target: WIKI_TARGET });
+    const status = await setItemImage({ wikidataApi: WIKIDATA_API, commonsApi: COMMONS_API, bearer: access.token, account: access.account, qid, filename, existing,
+      comment: editSummary(existing ? 'Linked an existing Commons photo as image' : 'Added image') });
+    securityLog('item_image', { user, qid, status, existing, target: WIKI_TARGET });
     return c.json({ status });
   } catch (e) {
     if (e instanceof I18nError) return c.json({ error: errText(e, lang) }, 422);

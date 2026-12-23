@@ -26,7 +26,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.stubEnv('WIKIDATA_IMAGE_PROPERTY', '
 afterAll(() => { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
 
 /** Pretend Test Commons (who uploaded the file) and Test Wikidata (does the item have an image, what gets written). */
-function wikis(o: { uploader?: string; fileMissing?: boolean; itemMissing?: boolean; hasImage?: boolean; apiError?: { code: string; info: string } } = {}) {
+function wikis(o: { uploader?: string; fileMissing?: boolean; itemMissing?: boolean; hasImage?: boolean; apiError?: { code: string; info: string }; fileAt?: { lat: number; lon: number } | null; itemAt?: { lat: number; lon: number } | null; mime?: string } = {}) {
   const writes: URLSearchParams[] = [];
   const hosts = new Set<string>();
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -36,13 +36,13 @@ function wikis(o: { uploader?: string; fileMissing?: boolean; itemMissing?: bool
     const q = u.searchParams;
     if (u.hostname === 'test-commons.wikimedia.org') {
       if (q.get('meta') === 'userinfo') return ok({ query: { userinfo: { id: 5, name: 'Tomukas' } } });
-      if (q.get('prop') === 'imageinfo') return ok({ query: { pages: [o.fileMissing ? { title: 'File:x', missing: true } : { title: 'File:x', imageinfo: [{ user: o.uploader ?? 'Tomukas' }] }] } });
+      if ((q.get('prop') ?? '').startsWith('imageinfo')) return ok({ query: { pages: [o.fileMissing ? { title: 'File:x', missing: true } : { title: 'File:x', imageinfo: [{ user: o.uploader ?? 'Tomukas', mime: o.mime ?? 'image/jpeg' }], ...(o.fileAt === null ? {} : { coordinates: [o.fileAt ?? { lat: 50, lon: 7 }] }) }] } });
     }
     if (u.hostname === 'test.wikidata.org') {
       if (q.get('meta') === 'tokens') return ok({ query: { tokens: { csrftoken: 'csrf-wd+\\' } } });
       if (q.get('action') === 'wbgetentities') {
         const id = q.get('ids')!;
-        return ok({ entities: { [id]: o.itemMissing ? { id, missing: '' } : { id, lastrevid: 77, claims: o.hasImage ? { P18: [{ id: 'x' }] } : {} } } });
+        return ok({ entities: { [id]: o.itemMissing ? { id, missing: '' } : { id, lastrevid: 77, claims: { ...(o.hasImage ? { P18: [{ id: 'x' }] } : {}), ...(o.itemAt === null ? {} : { P625: [{ mainsnak: { datavalue: { value: { latitude: (o.itemAt ?? { lat: 50, lon: 7 }).lat, longitude: (o.itemAt ?? { lat: 50, lon: 7 }).lon } } } }] }) } } } });
       }
       if (init?.method === 'POST') {
         if (o.apiError) return ok({ error: o.apiError });
@@ -136,5 +136,52 @@ describe('setting the uploaded photo as the Wikidata image', () => {
     wikis();
     vi.stubEnv('NODE_ENV', 'production');
     expect((await post(good, 'Tomukas', { Host: 'localhost' })).status).toBe(403);
+  });
+});
+
+describe('linking a photo that is already on Commons (somebody else\'s, near the item)', () => {
+  const link = { ...good, existing: true };
+
+  it('writes the claim for a photo by another person that sits close to the item, with an honest edit summary', async () => {
+    const w = wikis({ uploader: 'Somebody Else', fileAt: { lat: 50.0005, lon: 7 } });         // about 55 m away
+    const r = await post(link);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ status: 'set' });
+    expect(w.writes).toHaveLength(1);
+    expect(w.writes[0].get('summary')).toContain('Linked an existing Commons photo');
+    expect(w.writes[0].get('value')).toBe('"Test chapel 2026-05-01.jpg"');
+  });
+
+  it('refuses a photo tagged too far away, a photo without coordinates, and an item without coordinates', async () => {
+    for (const o of [{ fileAt: { lat: 50.01, lon: 7 } }, { fileAt: null }, { itemAt: null }]) {
+      const w = wikis({ uploader: 'Somebody Else', ...o });
+      const r = await post(link);
+      expect(r.status).toBe(422);
+      expect(await err(r)).toContain('not tagged close enough');
+      expect(w.writes).toHaveLength(0);
+    }
+  });
+
+  it('refuses files that are not images, and still never overwrites an existing image', async () => {
+    let w = wikis({ uploader: 'Somebody Else', mime: 'application/pdf' });
+    expect((await post(link)).status).toBe(422);
+    expect(w.writes).toHaveLength(0);
+    w = wikis({ uploader: 'Somebody Else', hasImage: true });
+    expect(await (await post(link)).json()).toEqual({ status: 'has' });
+    expect(w.writes).toHaveLength(0);
+  });
+
+  it('keeps the own-upload rule when "existing" is not asked for', async () => {
+    const w = wikis({ uploader: 'Somebody Else' });
+    expect((await post(good)).status).toBe(422);
+    expect(w.writes).toHaveLength(0);
+  });
+
+  it('has its own hourly allowance', async () => {
+    wikis({ uploader: 'Somebody Else' });
+    const codes: number[] = [];
+    for (let i = 0; i < 12; i++) codes.push((await post(link)).status);
+    expect(codes.slice(0, 10).every(c => c === 200)).toBe(true);
+    expect(codes[10]).toBe(429);
   });
 });
