@@ -1,4 +1,5 @@
 import * as api from './api';
+import { campaignPath } from '../core/links';
 import { errText, t } from '../core/i18n';
 import { confirmDialog } from './dialog';
 import { commonsFilePage, commonsThumb, fileCredits, type Credit } from '../core/commons';
@@ -37,7 +38,7 @@ export async function openCampaigns(user: string | null, devLogin = false) {
   try { list = await api.listCampaigns(); } catch (err) { e.querySelector('.hint')!.textContent = errText(err); return; }
   // Each campaign is a card with a banner: its cover photo from Commons (with the credit), or a colour made from its name.
   const card = (c: (typeof list)[number]) => `<article class="campcard">
-      <a class="stretch" href="/c/${c.slug}" data-nav aria-label="${esc(c.title)}"></a>
+      <a class="stretch" href="${campaignPath(c)}" data-nav aria-label="${esc(c.title)}"></a>
       <div class="banner" data-h="${hue(c.slug)}">
         ${c.cover ? `<img src="${esc(commonsThumb(c.cover, 640))}" alt="" loading="lazy"><span class="credit-line" data-cover="${esc(c.cover)}">${creditFallbackHtml(commonsFilePage(c.cover))}</span>`
                   : `<span class="banner-initial">${esc((c.title.trim()[0] ?? '?').toUpperCase())}</span>`}
@@ -73,7 +74,7 @@ export async function openMaps(user: string | null, createMap: (title: string) =
     <div class="hint" id="empty-maps" ${maps.length ? 'hidden' : ''}>${t('map.none')}</div>
     <h2 class="section-gap">${t('maps.campaigns')}</h2>
     <a class="btn" href="/new" data-nav>${t('drawer.new')}</a>
-    <div class="cards" id="list-camps">${mine.map(c => `<div class="listcard row"><a href="/c/${c.slug}" data-nav>${avatar(c.slug, c.title)}<span class="txt"><b>${esc(c.title)}</b></span></a><span class="rowlinks"><a href="/c/${c.slug}/edit" data-nav class="edit">${t('maps.edit')}</a>${delBtn(c.slug, 'campaign', c.title)}</span></div>`).join('')}</div>
+    <div class="cards" id="list-camps">${mine.map(c => `<div class="listcard row"><a href="${campaignPath(c)}" data-nav>${avatar(c.slug, c.title)}<span class="txt"><b>${esc(c.title)}</b></span></a><span class="rowlinks"><a href="${campaignPath(c)}/edit" data-nav class="edit">${t('maps.edit')}</a>${delBtn(c.slug, 'campaign', c.title)}</span></div>`).join('')}</div>
     <div class="hint" id="empty-camps" ${mine.length ? 'hidden' : ''}>${t('maps.noCampaigns')}</div>
     <div class="spacer"></div>`;
   paintAvatars(e);

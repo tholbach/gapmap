@@ -4,9 +4,10 @@ import { IMAGE_PROPS, type Campaign } from '../core/types';
 import { propLabel } from '../core/sparql';
 import { confirmDialog } from './dialog';
 import { mountCoverPicker } from './cover';
-import { errText, t, tn } from '../core/i18n';
+import { errText, t, tn, type Key } from '../core/i18n';
+import { CAMPAIGN_PREFIXES, type CampaignPrefix } from '../core/links';
 import { checkUserQuery } from '../core/validate';
-import { presets, isPreset, buildQuery, explainQuery, suggestSlug, suggestTitle, searchEntities, type Entity } from '../core/builder';
+import { presets, isPreset, buildQuery, explainQuery, suggestSlug, suggestTitle, searchEntities, englishName, type Entity } from '../core/builder';
 
 const EXAMPLE = `SELECT ?item WHERE {
   ?item wdt:P31 wd:Q39614.     # instance of: cemetery
@@ -18,7 +19,9 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 
 export function closeEditor() { el().hidden = true; el().innerHTML = ''; }
 
-export function openEditor(o: { map: maplibregl.Map; campaign: Campaign | null; user: string; onSaved: (slug: string) => void }) {
+export function openEditor(o: { map: maplibregl.Map; campaign: Campaign | null; user: string; onSaved: (slug: string, prefix?: CampaignPrefix) => void }) {
+  /** New campaigns start with "of" (it reads best); an existing campaign keeps the word it has (none means c). */
+  const startPrefix: CampaignPrefix = o.campaign ? o.campaign.prefix ?? 'c' : 'of';
   const c = o.campaign;
   const e = el();
   e.hidden = false;
@@ -63,9 +66,14 @@ export function openEditor(o: { map: maplibregl.Map; campaign: Campaign | null; 
     <section class="card">
       <h3><span class="num">2</span> ${t('ed.s2')}</h3>
       <label>${t('ed.title')} <input type="text" id="f-title" maxlength="100" value="${esc(c?.title ?? '')}"></label>
-      <label>${t('ed.webaddr')} <span class="hint">${location.host}/c/<b id="f-slug-prev">${esc(c?.slug ?? '...')}</b></span>
+      <label>${t('ed.webaddr')} <span class="hint">${t('ed.slug.hint')}</span>
         <input type="text" id="f-slug" maxlength="40" value="${esc(c?.slug ?? '')}" ${c ? 'disabled' : ''}></label>
       <div id="f-slugmsg" class="slugmsg" aria-live="polite"></div>
+      <div class="prefix-pick"><b>${t('ed.prefix')}</b><div class="hint">${t('ed.prefix.hint')}</div>
+        <div class="chips" id="f-prefix" role="radiogroup" aria-label="${esc(t('ed.prefix'))}">${CAMPAIGN_PREFIXES.map(p => `<button type="button" class="chip ${(startPrefix) === p ? 'on' : ''}" role="radio" aria-checked="${(startPrefix) === p}" data-p="${p}">${p}</button>`).join('')}</div>
+        <div class="addr-preview" aria-live="polite"><span class="addr-label">${t('ed.addr.yours')}</span>
+          <code>${location.host}/<b id="f-prefix-prev">${startPrefix}</b>/<b id="f-slug-prev">${esc(c?.slug ?? '...')}</b></code>
+          <div class="hint" id="f-prefix-ex"></div></div></div>
       <label>${t('ed.desc')} <span class="hint">${t('ed.optional')}</span> <input type="text" id="f-desc" maxlength="1000" value="${esc(c?.description ?? '')}"></label>
       <label>${t('cover.label')} <span class="hint">${t('cover.hint')}</span></label>
       <div id="f-cover" class="coverfield"></div>
@@ -153,25 +161,74 @@ export function openEditor(o: { map: maplibregl.Map; campaign: Campaign | null; 
       } catch { /* the server check on save still applies */ }
     }, 350);
   };
-  slugIn.oninput = () => { $('f-slug-prev').textContent = slugIn.value || '...'; checkSlug(); };
+  let prefix: CampaignPrefix = startPrefix;
+  /** The address as it will be, and how it reads as a sentence. */
+  const paintAddress = () => {
+    const name = slugIn.value.trim() || '...';
+    $('f-prefix-prev').textContent = prefix; $('f-slug-prev').textContent = name;
+    const host = location.hostname.replace(/\./g, ' ');
+    $('f-prefix-ex').textContent = prefix === 'c' ? t('ed.prefix.neutral') : t('ed.prefix.reads', { text: `${host} ${prefix} ${name.replace(/[-_]+/g, ' ')}` });
+  };
+  let resuggest: () => void = () => {};
+  $('f-prefix').querySelectorAll<HTMLButtonElement>('.chip').forEach(b => b.addEventListener('click', () => {
+    prefix = b.dataset.p as CampaignPrefix;
+    $('f-prefix').querySelectorAll<HTMLButtonElement>('.chip').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
+    resuggest();                                           // a suggested name follows the opening word; a name the person typed stays
+    paintAddress();
+  }));
+  slugIn.oninput = () => { paintAddress(); checkSlug(); };
+  paintAddress();
   const sparql = $<HTMLTextAreaElement>('f-sparql');
-  if (!c) wireGuided(e, sparql, $<HTMLInputElement>('f-title'), slugIn, () => check());
+  if (!c) resuggest = wireGuided(e, sparql, $<HTMLInputElement>('f-title'), slugIn, () => { check(); scheduleAuto(1500); }, () => prefix);
   function check() { const r = checkUserQuery(sparql.value); $('f-problems').innerHTML = [...r.problems, ...r.tips].map(esc).join(' '); }
-  sparql.oninput = check; check();
+  sparql.oninput = () => { check(); scheduleAuto(3000); }; check();
   const props = () => [...e.querySelectorAll<HTMLInputElement>('.checks input:checked')].map(i => i.value);
 
-  $('f-test').onclick = async () => {
-    const res = $('f-testres');
-    const chk = checkUserQuery(sparql.value);
-    if (!chk.ok) return (res.textContent = chk.problems[0] ?? '');
-    res.textContent = t('ed.running');
-    try {
-      const r = await api.testQuery(sparql.value, props());
-      res.textContent = t('ed.testResult', { items: r.items, missing: r.missing });
-    } catch (err) { res.textContent = errText(err); }
-  };
+  // ---- testing the query: by hand, and by itself shortly after the query stops changing
+  const resEl = $('f-testres'), testBtn = $<HTMLButtonElement>('f-test');
+  const fingerprint = () => JSON.stringify([sparql.value.trim(), [...props()].sort()]);
+  let testSeq = 0, testCtl: AbortController | null = null, autoTimer: number | undefined, tick: number | undefined;
+  let tested = '';                 // the query that was checked successfully
+  let slowAt = '';                 // the query for which Wikidata was too slow to check: saving it anyway is then offered
+  const wait = (s: number) => new Promise<void>(r => setTimeout(r, s * 1000));
 
-  $('f-save').onclick = async () => {
+  async function runTest(auto: boolean, attempt = 0): Promise<void> {
+    const chk = checkUserQuery(sparql.value);
+    if (!chk.ok) { if (!auto) resEl.textContent = chk.problems[0] ?? ''; return; }
+    const my = ++testSeq, fp = fingerprint();
+    testCtl?.abort(); testCtl = new AbortController();
+    clearInterval(tick);
+    // a spinner and the seconds that have passed: Wikidata can take up to a minute, and the button must not be pressed twice
+    testBtn.disabled = true;
+    const began = Date.now();
+    resEl.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(t(attempt ? 'ed.waiting' : auto ? 'ed.checking' : 'ed.running'))} <span id="f-secs">0 s</span>`;
+    tick = window.setInterval(() => { const el = document.getElementById('f-secs'); if (el) el.textContent = `${Math.round((Date.now() - began) / 1000)} s`; }, 1000);
+    try {
+      const r = await api.testQuery(sparql.value, props(), testCtl.signal);
+      if (my !== testSeq) return;
+      tested = fp; slowAt = '';
+      resEl.textContent = t('ed.testResult', { items: r.items, missing: r.missing });
+    } catch (err) {
+      if (my !== testSeq || (err as Error).name === 'AbortError') return;             // a newer check took over
+      if (err instanceof api.ApiError && err.body.busy && attempt < 4) { clearInterval(tick); resEl.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(t('ed.waiting'))}`; await wait(err.body.retryAfter ?? 5); if (my === testSeq) return runTest(auto, attempt + 1); return; }
+      if (err instanceof api.ApiError && err.body.retryable) { slowAt = fp; resEl.textContent = t('ed.slowWikidata'); }
+      else resEl.textContent = errText(err);
+    } finally {
+      if (my === testSeq) { clearInterval(tick); testBtn.disabled = false; }
+    }
+  }
+  /** Check the query by itself once it has been left alone for a moment (not while it is the saved one, or already checked). */
+  function scheduleAuto(ms: number) {
+    clearTimeout(autoTimer);
+    if (c && sparql.value === c.sparql && JSON.stringify([...props()].sort()) === JSON.stringify([...c.props].sort())) return;
+    if (!checkUserQuery(sparql.value).ok || !props().length) return;
+    autoTimer = window.setTimeout(() => { if (fingerprint() !== tested) void runTest(true); }, ms);
+  }
+  testBtn.onclick = () => { clearTimeout(autoTimer); void runTest(false); };
+  e.querySelectorAll<HTMLInputElement>('.checks input').forEach(i => i.addEventListener('change', () => scheduleAuto(1500)));
+
+  /** Save. The server reuses the check that already ran, so this is quick when the query was tested. */
+  async function save(unverified = false, attempt = 0): Promise<void> {
     const err = $('f-err'); err.textContent = '';
     if (slugBusy) { err.textContent = t('ed.slug.takenSave'); return; }
     if (startMode === 'view' && !start) { err.textContent = t('ed.needStart'); return; }
@@ -179,15 +236,29 @@ export function openEditor(o: { map: maplibregl.Map; campaign: Campaign | null; 
     const ctr = o.map.getCenter();
     const placeholder = { lat: +ctr.lat.toFixed(5), lon: +ctr.lng.toFixed(5), zoom: +o.map.getZoom().toFixed(1) };
     const camp: Campaign = {
-      slug: c?.slug ?? slugIn.value.trim(), title: $<HTMLInputElement>('f-title').value.trim(),
+      slug: c?.slug ?? slugIn.value.trim(), prefix, title: $<HTMLInputElement>('f-title').value.trim(),
       description: $<HTMLInputElement>('f-desc').value.trim(), sparql: sparql.value, props: props(), start: start ?? placeholder, startMode,
       categories: cats(),
       ...(cover ? { cover } : {}),
     };
     const btn = $<HTMLButtonElement>('f-save');
-    btn.disabled = true; btn.textContent = t('ed.testingSave');
-    try { await api.saveCampaign(camp, !c); o.onSaved(camp.slug); }
-    catch (x) { err.textContent = errText(x); btn.disabled = false; btn.textContent = t('ed.save'); }
+    btn.disabled = true; btn.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(t(attempt ? 'ed.waiting' : 'ed.testingSave'))}`;
+    try { await api.saveCampaign(camp, !c, unverified); o.onSaved(camp.slug, camp.prefix); }
+    catch (x) {
+      if (x instanceof api.ApiError && x.body.busy && attempt < 4) { await wait(x.body.retryAfter ?? 5); return save(unverified, attempt + 1); }
+      btn.disabled = false; btn.textContent = t('ed.save');
+      err.textContent = errText(x);
+      if (x instanceof api.ApiError && x.body.retryable) {                         // Wikidata was too slow: offer to save without the check
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn alt'; b.id = 'f-save-anyway'; b.textContent = t('ed.saveAnyway');
+        b.onclick = () => void save(true);
+        err.append(' ', b);
+      }
+    }
+  }
+  $('f-save').onclick = () => {
+    clearTimeout(autoTimer);
+    void save(slowAt === fingerprint());      // Wikidata already said "too slow" for this very query: do not wait for it again
   };
   if (c) $('f-del').onclick = async () => {
     if (!await confirmDialog(t('delete.campaign', { title: c.title }), t('dialog.delete'))) return;
@@ -196,7 +267,7 @@ export function openEditor(o: { map: maplibregl.Map; campaign: Campaign | null; 
 }
 
 /** Guided mode: pick kinds + a place, the SPARQL (and a suggested title and URL name) are generated. */
-function wireGuided(e: HTMLElement, sparql: HTMLTextAreaElement, title: HTMLInputElement, slug: HTMLInputElement, recheck: () => void) {
+function wireGuided(e: HTMLElement, sparql: HTMLTextAreaElement, title: HTMLInputElement, slug: HTMLInputElement, recheck: () => void, getPrefix: () => CampaignPrefix): () => void {
   const q = <T extends HTMLElement>(id: string) => e.querySelector('#' + id) as T;
   const classes = new Map<string, Entity>();
   let area: Entity | null = null;
@@ -214,7 +285,7 @@ function wireGuided(e: HTMLElement, sparql: HTMLTextAreaElement, title: HTMLInpu
     if (!query) return;
     sparql.value = query; recheck();
     if (!titleTouched) title.value = suggestTitle(b);
-    if (!slugTouched) { slug.value = suggestSlug(b); q('f-slug-prev').textContent = slug.value || '...'; setting = true; slug.dispatchEvent(new Event('input')); setting = false; }
+    if (!slugTouched) { slug.value = suggestSlug(b, getPrefix()); setting = true; slug.dispatchEvent(new Event('input')); setting = false; }
   };
   const syncChips = () => e.querySelectorAll<HTMLElement>('#g-kinds .chip').forEach(b => b.classList.toggle('on', classes.has(b.dataset.id!)));
   e.querySelectorAll<HTMLElement>('#g-kinds .chip').forEach(b => {
@@ -248,7 +319,10 @@ function wireGuided(e: HTMLElement, sparql: HTMLTextAreaElement, title: HTMLInpu
     };
   };
 
+  /** The web address uses English names. Look the English name up once an item is picked, and update the suggestion when it arrives. */
+  const withEnglish = (x: Entity) => { if (!x.en) void englishName(x.id).then(n => { if (n) { x.en = n; update(); } }); };
   search('g-kq', 'g-kres', x => {
+    withEnglish(x);
     classes.set(x.id, x);
     if (!isPreset(x.id)) {
       const b = document.createElement('button');
@@ -259,8 +333,10 @@ function wireGuided(e: HTMLElement, sparql: HTMLTextAreaElement, title: HTMLInpu
     syncChips(); update();
   });
   search('g-aq', 'g-ares', x => {
+    withEnglish(x);
     area = x;
     const ap = q('g-area'); ap.hidden = false; ap.textContent = `📍 ${x.label}${x.description ? ' (' + x.description + ')' : ''}`;
     update();
   });
+  return update;
 }

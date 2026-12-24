@@ -306,6 +306,14 @@ body:has(#drawer:not([hidden])) #welcome { display: none; }
 #editor .chip:hover { transform: translateY(-1px); }
 #editor .chip:active { transform: scale(.94); }
 #editor .chip.on { background: var(--brand-grad); color: #fff; box-shadow: var(--shadow-1); animation: pop .35s var(--spring); }
+#editor .prefix-pick { margin-top: 14px; }
+#editor .prefix-pick .chips { margin: 8px 0 6px; }
+#editor .prefix-pick .chip { min-width: 56px; font-size: 17px; letter-spacing: .01em; }
+#editor .addr-preview { margin-top: 10px; padding: 12px 14px; border-radius: 16px; background: var(--brand-soft); }
+#editor .addr-preview .addr-label { display: block; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#editor .addr-preview code { display: block; margin: 4px 0; font-size: 16px; word-break: break-all; color: var(--fg); }
+#editor .addr-preview code b { color: var(--accent); }
+#editor .addr-preview .hint { margin: 0; font-style: italic; }
 #editor .results { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 #editor .result { text-align: left; padding: 12px 14px; border: 0; border-radius: 16px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; box-shadow: inset 0 0 0 1.5px var(--line); transition: background .15s; }
 #editor .result:hover { background: var(--brand-soft); }
@@ -400,6 +408,10 @@ dialog.confirm .btn { margin: 0; }
 #search-results .txt b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #search-results .sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body:has(#search-panel:not([hidden])) #filters, body:has(#search-panel:not([hidden])) #welcome, body:has(#search-panel:not([hidden])) #actions, body:has(#search-panel:not([hidden])) #status, body:has(#search-panel:not([hidden])) #loading { display: none; }
+/* a small spinner for waiting on Wikidata, inline in text or inside a button */
+.spin { display: inline-block; flex: none; width: 15px; height: 15px; margin-right: 8px; vertical-align: -3px; border-radius: 50%; border: 3px solid var(--brand-soft); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+.btn .spin { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (min-width: 800px) { #search-panel { right: auto; width: 420px; } }
 
@@ -451,6 +463,10 @@ body:has(#search-panel:not([hidden])) #filters, body:has(#search-panel:not([hidd
 #intro .credit-line { position: absolute; z-index: 2; left: 12px; right: 12px; bottom: 7px; font-size: 11px; line-height: 1.25; color: rgba(255, 255, 255, .92); text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
 #intro .credit-line .credit, #intro .credit-line a { color: inherit; }
 #intro .intro-body { position: relative; padding: 14px 18px 16px; }
+#intro .intro-share, #drawer .intro-share { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 6px 6px 6px 12px; border-radius: 999px; background: var(--brand-soft); }
+#intro .intro-share code, #drawer .intro-share code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--fg); }
+#intro .intro-share .pill-btn, #drawer .intro-share .pill-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 999px; background: var(--surface); color: var(--accent); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: var(--shadow-1); }
+#intro .intro-share .pill-btn:active, #drawer .intro-share .pill-btn:active { transform: scale(.95); }
 #intro h3 { margin: 0 34px 6px 0; font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
 #intro p { margin: 0 0 12px; color: var(--muted); }
 #intro .intro-progress { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 13px; font-weight: 700; }
@@ -505,3 +521,15 @@ body:has(#sheet:not([hidden])) #intro, body:has(#list:not([hidden])) #intro, bod
 #sheet .link-check { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0; padding: 10px 12px; border-radius: 14px; background: var(--surface); font-weight: 600; cursor: pointer; }
 #sheet .link-check input { flex: none; margin-top: 2px; }
 #sheet .link-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+#drawer .camp-box { margin: 0 0 12px; padding: 14px 14px 12px; border-radius: 20px; background: linear-gradient(160deg, var(--brand-soft), var(--surface) 80%); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--brand) 25%, transparent); }
+#drawer .camp-box h3 { margin: 0 0 4px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; text-transform: none; color: var(--fg); }
+#drawer .camp-box p { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+#drawer .camp-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--accent); }
+#drawer .camp-meta span + span { color: var(--muted); font-weight: 600; }
+
+/* the person's own position: a blue dot with a soft ring that keeps pulsing, so it reads as "live" and not as a place */
+.me-dot { width: 18px; height: 18px; border-radius: 50%; background: #2a6df4; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); pointer-events: none; position: relative; }
+.me-dot::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; background: #2a6df4; opacity: .5; animation: me-pulse 2s ease-out infinite; z-index: -1; }
+@keyframes me-pulse { from { transform: scale(1); opacity: .5; } to { transform: scale(3.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .me-dot::after { animation: none; opacity: .25; transform: scale(2); } }

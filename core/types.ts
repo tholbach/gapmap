@@ -13,6 +13,8 @@ export const IMAGE_PROPS: ImageProp[] = [
 
 export interface Campaign {
   slug: string;
+  /** The opening word of the campaign's address: c, of or in (see core/links.ts). Default c. */
+  prefix?: 'c' | 'of' | 'in';
   title: string;
   description: string;
   sparql: string;

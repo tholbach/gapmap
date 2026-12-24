@@ -22,6 +22,7 @@ import { itemCommonsCategory } from '../core/categories';
 import { addPinImages, COLORS } from './pins';
 import { errText, getLang, LANGS, t, type Key } from '../core/i18n';
 import { applyStatic, chooseLang, initLang } from './i18n';
+import { CAMPAIGN_EDIT_RE, campaignPath } from '../core/links';
 import { isMapPath, parseView, viewQuery, type View } from '../core/view';
 import { wmFetch } from '../core/http';
 import { arrow, bearing, directionsUrl, distanceM, formatDistance } from '../core/geo';
@@ -47,6 +48,7 @@ let campaign: Campaign | null = null;
 let items: Item[] = [];
 let props = DEFAULT_PROPS;
 let loadTimer: number | undefined;
+let fitOnLoad = false;                   // set after a campaign was saved: the next load shows all of its data, whatever the start settings say
 let freshness: api.CampaignItems | null = null;
 type Filter = 'all' | 'missing' | 'done';
 let filter: Filter = 'all';
@@ -141,6 +143,12 @@ const celebrated = new Set<string>();
  * The welcome card of a public campaign: its cover photo (with credit), the description, how far it is, and a button
  * that starts the first photo hunt. Shown once per campaign and visitor, and again from the menu.
  */
+/** Hand a link on: the phone's share sheet where there is one, else copy it. */
+async function shareLink(url: string, title: string) {
+  if (/Android|iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.share) { navigator.share({ title, url }).catch(() => {}); return; }
+  try { await navigator.clipboard.writeText(url); status(t('view.copied'), 2500); } catch { status(url, 10000); }
+}
+
 function showIntro(force = false) {
   const el = $('intro');
   const c = campaign;
@@ -153,12 +161,14 @@ function showIntro(force = false) {
     <div class="intro-body"><button type="button" class="intro-close" aria-label="${t('app.close')}">×</button>
       <h3>${esc(c.title)}</h3>${c.description ? `<p>${esc(c.description)}</p>` : ''}
       ${items.length ? `<div class="intro-progress"><progress max="100" value="${pct}"></progress><span>${t('status.progress', { done, total: items.length })}</span></div>` : ''}
+      <div class="intro-share"><code>${esc(location.host + campaignPath(c))}</code><button type="button" class="pill-btn" id="intro-share">🔗 ${t('view.copy')}</button></div>
       <button type="button" class="btn" id="intro-go">${t('gap.nearest')}</button></div>`;
   el.hidden = false;
   if (c.cover) fileCredit(c.cover).then(cr => { const l = document.getElementById('intro-credit'); if (l) l.innerHTML = creditHtml(cr, true); }).catch(() => { /* the Commons link stays */ });
   const dismiss = () => { el.hidden = true; try { localStorage.setItem(key, '1'); } catch { /* ignore */ } };
   el.querySelector('.intro-close')!.addEventListener('click', dismiss);
   el.querySelector('#intro-go')!.addEventListener('click', () => { dismiss(); $('gap-btn').click(); });
+  el.querySelector('#intro-share')!.addEventListener('click', () => shareLink(location.origin + campaignPath(c), c.title));
 }
 
 // ---- shareable views: the address bar always says where the map looks and which item is open ----
@@ -203,7 +213,7 @@ async function load() {
         const b = new maplibregl.LngLatBounds();
         items.forEach(i => b.extend([i.lon, i.lat]));
         // Keep the creator's starting point unless the user has GPS (handled by locate()).
-        if (!userLocated && campaign.startMode !== 'view' && linked.lat === undefined) map.fitBounds(b, { padding: 60, maxZoom: 16, duration: 0 });
+        if (fitOnLoad || (!userLocated && campaign.startMode !== 'view' && linked.lat === undefined)) map.fitBounds(b, { padding: 60, maxZoom: 16, duration: fitOnLoad ? 900 : 0 });
       }
     } else {
       await loadExplore();
@@ -215,6 +225,7 @@ async function load() {
     status(errText(e));
   } finally {
     if (campaign) stopLoading();
+    fitOnLoad = false;
   }
 }
 
@@ -358,11 +369,7 @@ function showSheet(it: Item, zoom?: number) {
   sheet.hidden = false;
   sheet.scrollTop = 0;
   $('sh-close').onclick = hideSheet;
-  $('sh-share').onclick = async () => {
-    const url = location.href;                                   // already says where we are and which item is open
-    if (mobile && navigator.share) { navigator.share({ title: it.label, url }).catch(() => {}); return; }
-    try { await navigator.clipboard.writeText(url); status(t('view.copied'), 2500); } catch { status(url, 10000); }
-  };
+  $('sh-share').onclick = () => shareLink(location.href, it.label);       // the address already says where we are and which item is open
   setSelected(it);
   // bring the pin into the part of the map the sheet does not cover
   padded = true;
@@ -508,7 +515,12 @@ let marker: maplibregl.Marker | null = null;
 function setPosition(p: GeolocationPosition) {
   userLocated = true;
   userPos = { lat: p.coords.latitude, lon: p.coords.longitude };
-  marker ??= new maplibregl.Marker({ color: '#2a6df4' });
+  if (!marker) {
+    const el = document.createElement('div');
+    el.className = 'me-dot';
+    el.setAttribute('aria-hidden', 'true');
+    marker = new maplibregl.Marker({ element: el });
+  }
   marker.setLngLat([userPos.lon, userPos.lat]).addTo(map);
 }
 
@@ -555,13 +567,20 @@ function row(text: string, attrs: string, tag: 'a' | 'button' = 'a'): string {
 function drawer() {
   const d = $('drawer');
   const mine = !!campaign && !!user && campaign.owner === user;
+  const done = items.filter(i => state(i) === 'done').length;
+  // The open campaign at the top of the menu: what it is, how far it is, and its link to hand on.
+  const campBox = campaign && !isPrivate() ? `<div class="camp-box"><h3>${esc(campaign.title)}</h3>
+      ${campaign.description ? `<p>${esc(campaign.description.length > 160 ? campaign.description.slice(0, 157) + '…' : campaign.description)}</p>` : ''}
+      <div class="camp-meta">${items.length ? `<span>${t('status.progress', { done, total: items.length })}</span>` : ''}${campaign.owner ? `<span>${t('drawer.by', { user: esc(campaign.owner) })}</span>` : ''}</div>
+      <div class="intro-share"><code>${esc(location.host + campaignPath(campaign))}</code><button type="button" class="pill-btn" id="drawer-share">🔗 ${t('view.copy')}</button></div></div>` : '';
   d.innerHTML = `
+    ${campBox}
     ${row(t('drawer.explore'), 'href="/" data-nav')}
     ${row(t('nav.campaigns'), 'href="/campaigns" data-nav')}
     ${user ? row(t('drawer.new'), 'href="/new" data-nav') : ''}
     ${user ? row(t('nav.myMaps'), 'href="/maps" data-nav') : ''}
     ${campaign && !isPrivate() && (campaign.cover || campaign.description) && !mine ? `<h3>${t('drawer.thisCampaign')}</h3>${row(t('drawer.aboutCampaign'), 'class="link" id="about-campaign"', 'button')}` : ''}
-    ${mine && !isPrivate() ? `<h3>${t('drawer.thisCampaign')}</h3>${row(t('drawer.aboutCampaign'), 'class="link" id="about-campaign"', 'button')}${row(t('drawer.edit'), `href="/c/${campaign!.slug}/edit" data-nav`)}${row(t('drawer.refresh'), 'class="link" id="refresh"', 'button')}` : ''}
+    ${mine && !isPrivate() ? `<h3>${t('drawer.thisCampaign')}</h3>${row(t('drawer.aboutCampaign'), 'class="link" id="about-campaign"', 'button')}${row(t('drawer.edit'), `href="${campaignPath(campaign!)}/edit" data-nav`)}${row(t('drawer.refresh'), 'class="link" id="refresh"', 'button')}` : ''}
     ${mine && isPrivate() ? `<h3>${t('map.thisMap')}</h3>${row(t('map.rename'), 'class="link" id="map-rename"', 'button')}${row(t('drawer.refresh'), 'class="link" id="refresh"', 'button')}${row(t('map.delete'), 'class="link danger-text" id="map-delete"', 'button')}` : ''}
     <h3>${t('drawer.account')}</h3>
     ${user ? `<div class="who">${t('drawer.loggedIn', { user: `<b>${esc(user)}</b>` })}</div>${row('🚪 ' + t('drawer.logout'), 'class="link" id="logout"', 'button')}`
@@ -569,6 +588,7 @@ function drawer() {
     <h3>${t('drawer.language')}</h3>
     <div class="langs">${LANGS.map(l => `<button type="button" class="lang ${l.id === getLang() ? 'on' : ''}" data-lang="${l.id}" lang="${l.id}">${l.name}</button>`).join('')}</div>
     ${row('ℹ️ ' + t('about.title'), 'href="/about" data-nav class="gap-top"', 'a')}`;
+  d.querySelector('#drawer-share')?.addEventListener('click', () => shareLink(location.origin + campaignPath(campaign!), campaign!.title));
   d.querySelector('#about-campaign')?.addEventListener('click', () => { d.hidden = true; showIntro(true); });
   d.querySelectorAll<HTMLElement>('.lang').forEach(b => b.addEventListener('click', () => chooseLang(b.dataset.lang as 'en' | 'es' | 'de')));
   d.querySelector('#refresh')?.addEventListener('click', async () => {
@@ -615,7 +635,7 @@ async function route() {
   const view = isMapPath(path) ? parseView(location.search) : {};
   urlOn = false; selectedQid = null; linked = view;
   closeEditor(); closeAbout(); closeLists(); hideSheet(); $('list').hidden = true; $('welcome').hidden = true; $('intro').hidden = true; search.close();
-  const onPage = /^\/(new|about|campaigns|maps|c\/[^/]+\/edit)\/?$/.test(path);
+  const onPage = /^\/(new|about|campaigns|maps)\/?$/.test(path) || CAMPAIGN_EDIT_RE.test(path);
   $('filters').hidden = onPage; $('search-btn').hidden = onPage;
   resetExplore(); items = []; freshness = null; render();
   $('progress').hidden = true;
@@ -629,15 +649,17 @@ async function route() {
   } else if (path === '/about') {
     $('title').textContent = t('about.title');
     openAbout();
-  } else if (path === '/new' || (m = /^\/c\/([^/]+)\/edit$/.exec(path))) {
+  } else if (path === '/new' || (m = CAMPAIGN_EDIT_RE.exec(path))) {
     if (!user) { location.href = '/api/auth/login'; return; }
     const existing = m ? await api.getCampaign(m[1]).catch(() => null) : null;
     $('title').textContent = t(existing ? 'title.edit' : 'title.new');
-    openEditor({ map, campaign: existing, user, onSaved: slug => navigate(`/c/${slug}`) });
-  } else if ((m = /^\/(?:c|m)\/([^/]+)\/?$/.exec(path))) {
+    openEditor({ map, campaign: existing, user, onSaved: (slug, prefix) => { if (slug) fitOnLoad = true; navigate(campaignPath({ slug, prefix })); } });
+  } else if ((m = /^\/(?:c|of|in|m)\/([^/]+)\/?$/.exec(path))) {
     try { campaign = await api.getCampaign(m[1]); }
     catch (e) { campaign = null; status(path.startsWith('/m/') && !user ? t('map.loginNeeded') : errText(e), 5000); return; }
     props = campaign.props;
+    // one address per campaign: /c/x, /of/x and /in/x all open it, and the address bar shows the one its organizer chose
+    if (!isPrivate() && path.replace(/\/$/, '') !== campaignPath(campaign)) history.replaceState(history.state, '', campaignPath(campaign) + location.search);
     $('title').textContent = (isPrivate() ? '🔒 ' : '') + campaign.title;
     if (view.lat !== undefined) map.jumpTo({ center: [view.lon!, view.lat], zoom: view.zoom ?? campaign.start.zoom });   // a link beats the starting point and the GPS
     else if (!userLocated) map.jumpTo({ center: [campaign.start.lon, campaign.start.lat], zoom: campaign.start.zoom });

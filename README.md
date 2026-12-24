@@ -2,7 +2,7 @@
 
 A mobile-first web app that shows Wikidata items without a photo on a map, and guides you from the map to
 Wikimedia Commons and back to Wikidata. Organisers can save **campaigns** (a Wikidata query with a start point)
-and share them at `/c/<name>`.
+and share them at an address that reads like a sentence: `/of/monuments-in-castilla-y-leon`, `/in/segovia-cemeteries` or `/c/<name>` (the organizer picks the opening word; the other two lead there).
 
 Status: early development. Browsing, campaigns, the photo flow (location check, privacy cleaning, categories)
 and the translations (English, Spanish, German) work. **Uploading to Commons works against Test Commons

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildQuery, explainQuery, isPreset, presets, suggestSlug, suggestTitle, type Entity } from '../../core/builder';
+import { buildQuery, englishName, explainQuery, isPreset, plural, presets, suggestSlug, suggestTitle, type Entity } from '../../core/builder';
 import { checkUserQuery } from '../../core/validate';
 import { setLang } from '../../core/i18n';
 
@@ -43,9 +43,54 @@ describe('guided campaign builder', () => {
   });
 
   it('suggests a URL-safe slug', () => {
-    expect(suggestSlug({ classes: [cemetery], area })).toBe('cemetery-castilla-y-leon');
-    expect(suggestSlug({ classes: [cemetery, church], area })).toBe('places-castilla-y-leon');
+    expect(suggestSlug({ classes: [cemetery], area })).toBe('cemeteries-in-castilla-y-leon');
+    expect(suggestSlug({ classes: [cemetery, church], area })).toBe('places-in-castilla-y-leon');
     expect(suggestSlug({ classes: [], area })).toBe('');
+  });
+
+  it('always builds the web address from the English names, in whatever language GapMap is shown', () => {
+    setLang('de');
+    const friedhof: Entity = { id: 'Q39614', label: 'Friedhof', description: '', en: 'cemetery' };
+    const kastilien: Entity = { id: 'Q5739', label: 'Kastilien und León', description: '', en: 'Castile and León' };
+    expect(suggestSlug({ classes: [friedhof], area: kastilien })).toBe('cemeteries-in-castile-and-leon');
+    expect(suggestSlug({ classes: [friedhof], area: kastilien }, 'c')).toBe('cemeteries-in-castile-and-leon');
+    expect(suggestSlug({ classes: [friedhof], area: kastilien }, 'of')).toBe('cemeteries-in-castile-and-leon');
+    expect(suggestSlug({ classes: [friedhof], area: kastilien }, 'in')).toBe('castile-and-leon-of-cemeteries');
+    expect(suggestSlug({ classes: [friedhof, church], area: kastilien }, 'of')).toBe('places-in-castile-and-leon');
+    expect(presets().find(p => p.id === 'Q39614')?.en).toBe('cemetery');          // the presets carry their English name, too
+    setLang('en');
+  });
+
+  it('names two or three kinds in the address, and falls back to "places" only when that gets too long or too many', () => {
+    const airport: Entity = { id: 'Q1248784', label: 'Flughafen', description: '', en: 'airport' };
+    const heliport: Entity = { id: 'Q502074', label: 'Hubschrauberlandeplatz', description: '', en: 'heliport' };
+    const small: Entity = { id: 'Q1', label: 'Segovia', description: '' };
+    expect(suggestSlug({ classes: [airport], area: small })).toBe('airports-in-segovia');
+    expect(suggestSlug({ classes: [airport, heliport], area: small })).toBe('airports-and-heliports-in-segovia');
+    expect(suggestSlug({ classes: [airport, heliport, { ...airport, id: 'Q9', en: 'cave' }], area: small })).toBe('airports-heliports-and-caves-in-segovia');
+    expect(suggestSlug({ classes: [airport, heliport, airport, heliport], area: small })).toBe('places-in-segovia');
+    expect(suggestSlug({ classes: [airport, heliport], area }, 'of')).toBe('places-in-castilla-y-leon');     // too long with this region
+  });
+
+  it('keeps long addresses within 40 characters and never ends on a dash', () => {
+    const long: Entity = { id: 'Q1', label: 'x', description: '', en: 'Castilla-La Mancha autonomous community of Spain' };
+    const s = suggestSlug({ classes: [cemetery], area: long }, 'of');
+    expect(s.length).toBeLessThanOrEqual(40);
+    expect(s).not.toMatch(/-$/);
+    expect(s).toMatch(/^[a-z0-9-]+$/);
+  });
+
+  it('makes simple English plurals', () => {
+    expect(['cemetery', 'church building', 'castle', 'bridge', 'museum', 'monument', 'church', 'fox', 'key'].map(plural))
+      .toEqual(['cemeteries', 'church buildings', 'castles', 'bridges', 'museums', 'monuments', 'churches', 'foxes', 'keys']);
+  });
+
+  it('looks up the English name of an item, and says nothing when it cannot', async () => {
+    const ok = async (u: any) => ({ ok: true, json: async () => ({ entities: { Q39614: { labels: { en: { value: 'cemetery' } } } } }), url: String(u) }) as any;
+    expect(await englishName('Q39614', { fetch: ok })).toBe('cemetery');
+    expect(await englishName('Q39614', { fetch: async () => { throw new Error('offline'); } })).toBeNull();
+    expect(await englishName('Q39614', { fetch: async () => ({ ok: false }) as any })).toBeNull();
+    expect(await englishName('x; DROP', { fetch: ok })).toBeNull();
   });
 
   it('suggests a title and an explanation in the current language', () => {

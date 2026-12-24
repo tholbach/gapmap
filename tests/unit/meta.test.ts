@@ -17,6 +17,11 @@ describe('link previews for campaigns', () => {
     expect(html.indexOf('og:title')).toBeLessThan(html.indexOf('</head>'));
   });
 
+  it('names the chosen address as the canonical one', () => {
+    expect(injectShareMeta(PAGE, base, { ...camp, prefix: 'of' })).toContain('<meta property="og:url" content="https://gapmap.example.org/of/cemeteries">');
+    expect(injectShareMeta(PAGE, base, { ...camp, prefix: 'in' })).toContain('/in/cemeteries">');
+  });
+
   it('works without a cover or a description', () => {
     const html = injectShareMeta(PAGE, base, { ...camp, cover: undefined, description: '' });
     expect(html).not.toContain('og:image');

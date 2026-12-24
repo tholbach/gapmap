@@ -88,6 +88,17 @@ test.describe('shareable views', () => {
     await expect(page.locator('#intro')).toBeVisible();
   });
 
+  test('a campaign has one address: any of the three opening words opens it, and the address bar shows the one its organizer chose', async ({ page }) => {
+    await page.goto('/');
+    seedCampaign('.e2e/gapmap.db', 'monuments-in-castile', 'organizer', { title: 'Monuments', description: 'x', prefix: 'of', sparql: 'SELECT ?item WHERE { ?item wdt:P31 wd:Q4989906 } LIMIT 50', props: ['P18'], start: { lat: CENTER.lat, lon: CENTER.lon, zoom: 14 } }, placeItems());
+    for (const path of ['/c/monuments-in-castile', '/in/monuments-in-castile', '/of/monuments-in-castile']) {
+      await page.goto(path + '?item=Q101');
+      await expect(page.locator('#sh-label')).toHaveText('Test Chapel');
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/of/monuments-in-castile');
+      expect(new URL(page.url()).searchParams.get('item')).toBe('Q101');          // the view rides along
+    }
+  });
+
   test('pages without a map carry no view in their address', async ({ page }) => {
     await page.goto('/about');
     await page.waitForTimeout(500);
@@ -548,6 +559,109 @@ test.describe('private maps (logged in)', () => {
     await expect(page.locator('#g-kinds')).toBeHidden();
   });
 
+  test.describe('checking the query by itself while the rest is filled in', () => {
+    const QUERY = 'SELECT ?item WHERE { ?item wdt:P31 wd:Q39614 } LIMIT 50';
+    async function editor(page: Page) {
+      await devLogin(page, 'e2e-auto');
+      await page.clock.install();
+      await page.goto('/new');
+      await page.locator('.mode[data-mode=advanced]').click();
+    }
+
+    test('starts a check after the query has been left alone for 3 seconds, and only one for a burst of changes', async ({ page }) => {
+      let calls = 0;
+      await page.route('**/api/test', async r => { calls++; await r.fulfill({ json: { items: 12, missing: 5, warnings: [] } }); });
+      await editor(page);
+      await page.locator('#f-sparql').fill(QUERY);
+      await page.clock.fastForward(2000);
+      await page.locator('#f-sparql').fill(QUERY + ' ');                      // changed again: the pause starts over
+      await page.clock.fastForward(2000);
+      expect(calls).toBe(0);
+      await page.clock.fastForward(1200);
+      await expect(page.locator('#f-testres')).toContainText('12');
+      expect(calls).toBe(1);
+      await page.clock.fastForward(10_000);
+      expect(calls).toBe(1);                                                  // nothing more by itself
+    });
+
+    test('does not check a query that is not valid yet, and not one that is already the saved one', async ({ page }) => {
+      let calls = 0;
+      await page.route('**/api/test', r => { calls++; return r.fulfill({ json: { items: 1, missing: 1, warnings: [] } }); });
+      await editor(page);
+      await page.locator('#f-sparql').fill('SELECT ?item WHERE { ?item wdt:P31 wd:Q39614 }');   // no LIMIT
+      await page.clock.fastForward(5000);
+      expect(calls).toBe(0);
+    });
+
+    test('a busy answer is retried by itself after the time the server names', async ({ page }) => {
+      let calls = 0;
+      await page.route('**/api/test', r => {
+        calls++;
+        return calls === 1 ? r.fulfill({ status: 429, headers: { 'Retry-After': '3' }, json: { error: 'Please wait a few seconds before testing again.', busy: true, retryAfter: 3 } })
+                           : r.fulfill({ json: { items: 7, missing: 2, warnings: [] } });
+      });
+      await editor(page);
+      await page.locator('#f-sparql').fill(QUERY);
+      await page.clock.fastForward(3100);
+      await expect(page.locator('#f-testres')).toContainText('Waiting for the previous check');
+      await page.clock.fastForward(3100);
+      await expect(page.locator('#f-testres')).toContainText('7');
+      expect(calls).toBe(2);
+    });
+
+    test('when Wikidata is too slow, it says so and saving goes ahead without the check (marked as unverified)', async ({ page }) => {
+      await page.route('**/api/test', r => r.fulfill({ status: 503, json: { error: 'Wikidata is slow', retryable: true } }));
+      let put: any = null;
+      await page.route('**/api/campaigns/slow-one*', r => { if (r.request().method() !== 'PUT') return r.fallback(); put = r.request().postDataJSON(); return r.fulfill({ json: { result: 'created', items: null } }); });
+      await editor(page);
+      await page.locator('#f-sparql').fill(QUERY);
+      await page.locator('#f-title').fill('Slow one');
+      await page.locator('#f-slug').fill('slow-one');
+      await page.clock.fastForward(3100);
+      await expect(page.locator('#f-testres')).toContainText('too slow to check');
+      await page.locator('#f-save').click();
+      await expect.poll(() => put?.unverified).toBe(true);
+    });
+
+    test('a save that fails because Wikidata is slow offers "Save anyway", which sends it unverified', async ({ page }) => {
+      const puts: any[] = [];
+      await page.route('**/api/campaigns/slow-two*', r => {
+        if (r.request().method() !== 'PUT') return r.fallback();
+        puts.push(r.request().postDataJSON());
+        return puts.length === 1 ? r.fulfill({ status: 503, json: { error: 'Not saved: Wikidata is too slow.', retryable: true } }) : r.fulfill({ json: { result: 'created', items: null } });
+      });
+      await editor(page);
+      await page.locator('#f-sparql').fill(QUERY);
+      await page.locator('#f-title').fill('Slow two');
+      await page.locator('#f-slug').fill('slow-two');
+      await page.locator('#f-save').click();
+      await expect(page.locator('#f-save-anyway')).toBeVisible();
+      expect(puts[0].unverified).toBeUndefined();                              // the first try is the normal, checked one
+      await page.locator('#f-save-anyway').click();
+      await expect.poll(() => puts[1]?.unverified).toBe(true);
+    });
+  });
+
+  test('testing the query shows a spinner and the seconds, keeps the button from being pressed twice, and then the result', async ({ page }) => {
+    await devLogin(page, 'e2e-spin');
+    let release!: () => void;
+    const gate = new Promise<void>(res => { release = res; });
+    let calls = 0;
+    await page.route('**/api/test', async r => { calls++; await gate; await r.fulfill({ json: { items: 12, missing: 5, warnings: [] } }); });
+    await page.goto('/new');
+    await page.locator('.mode[data-mode=advanced]').click();
+    await page.locator('#f-sparql').fill('SELECT ?item WHERE { ?item wdt:P31 wd:Q39614 } LIMIT 50');
+    await page.locator('#f-test').click();
+    await expect(page.locator('#f-testres .spin')).toBeVisible();
+    await expect(page.locator('#f-testres')).toContainText('Running on Wikidata');
+    await expect(page.locator('#f-test')).toBeDisabled();
+    release();
+    await expect(page.locator('#f-testres')).toContainText('12');
+    await expect(page.locator('#f-testres .spin')).toHaveCount(0);
+    await expect(page.locator('#f-test')).toBeEnabled();
+    expect(calls).toBe(1);
+  });
+
   test('the campaign editor warns about a web address that is taken and guides the query', async ({ page }) => {
     await devLogin(page, 'e2e-editor');
     await page.goto('/new');
@@ -556,6 +670,90 @@ test.describe('private maps (logged in)', () => {
     await expect(page.locator('#f-problems')).toContainText('LIMIT');
     await page.locator('#f-slug').fill('a');
     await expect(page.locator('#f-slugmsg')).toContainText('3 to 40');
+  });
+});
+
+test.describe('campaign addresses', () => {
+  test.beforeEach(async ({ page }) => { await skipWelcome(page); });
+
+  test('the editor offers the three opening words and shows the finished address while typing', async ({ page }) => {
+    await devLogin(page, 'e2e-prefix');
+    await page.goto('/new');
+    await page.locator('#f-slug').fill('monuments-in-castile');
+    await expect(page.locator('#f-prefix-prev')).toHaveText('of');                       // new campaigns start with "of"
+    await expect(page.locator('#f-prefix .chip.on')).toHaveText('of');
+    await page.locator('#f-prefix [data-p=c]').click();
+    await expect(page.locator('#f-prefix-prev')).toHaveText('c');
+    await page.locator('#f-prefix [data-p=of]').click();
+    await expect(page.locator('#f-prefix-prev')).toHaveText('of');
+    await expect(page.locator('#f-slug-prev')).toHaveText('monuments-in-castile');
+    await expect(page.locator('#f-prefix .chip')).toHaveCount(3);
+    await expect(page.locator('#f-prefix-ex')).toContainText('of monuments in castile');       // it also reads as a sentence
+    await page.locator('#f-prefix [data-p=in]').click();
+    await expect(page.locator('#f-prefix-prev')).toHaveText('in');
+  });
+
+  test('the suggested name is always English, follows the opening word, and a name the person typed is left alone', async ({ page }) => {
+    await page.addInitScript(() => { try { localStorage.setItem('gm_lang', 'de'); } catch { /* ignore */ } });
+    await page.route('https://www.wikidata.org/w/api.php*', r => {
+      const u = new URL(r.request().url()).searchParams;
+      const json = (body: unknown) => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+      if (u.get('action') === 'wbsearchentities') return json({ search: [{ id: 'Q5739', label: 'Kastilien und León', description: 'Autonome Gemeinschaft' }] });
+      if (u.get('action') === 'wbgetentities' && u.get('ids') === 'Q5739') return json({ entities: { Q5739: { labels: { en: { value: 'Castile and León' } } } } });
+      return r.fallback();
+    });
+    await devLogin(page, 'e2e-english');
+    await page.goto('/new');
+    await page.locator('#g-kinds .chip[data-id=Q39614]').click();                           // "Friedhof" in German
+    await page.locator('#g-aq').fill('Kastilien');
+    await page.locator('#g-ares .result').first().click();
+    await expect(page.locator('#f-slug')).toHaveValue('cemeteries-in-castile-and-leon');     // English, not "friedhof-kastilien-und-leon"; "of" is the default word
+    await page.locator('#f-prefix [data-p=in]').click();
+    await expect(page.locator('#f-slug')).toHaveValue('castile-and-leon-of-cemeteries');
+    await page.locator('#f-slug').fill('my-own-name');                                       // typed by the person: no longer replaced
+    await page.locator('#f-prefix [data-p=c]').click();
+    await expect(page.locator('#f-slug')).toHaveValue('my-own-name');
+    await expect(page.locator('#f-slug-prev')).toHaveText('my-own-name');
+  });
+
+  test('after saving, the map jumps to where the data is, even if the campaign starts somewhere else', async ({ page }) => {
+    const slug = `jump-${test.info().project.name}`;                              // one name per project: the database is shared
+    await devLogin(page, 'e2e-jump');
+    await page.goto('/new');
+    await page.locator('.mode[data-mode=advanced]').click();
+    await page.locator('#f-sparql').fill('SELECT ?item WHERE { ?item wdt:P31 wd:Q12280 } LIMIT 50');
+    await page.locator('#f-title').fill('Jump test');
+    await page.locator('#f-slug').fill(slug);
+    await expect(page.locator('#f-slugmsg')).toContainText('Available');
+    // saving itself needs the real Wikidata; here the campaign appears in the database as if it had been saved, far from its data
+    seedCampaign('.e2e/gapmap.db', slug, 'e2e-jump', { title: 'Jump test', description: 'x', prefix: 'of', sparql: 'SELECT ?item WHERE { ?item wdt:P31 wd:Q12280 } LIMIT 50', props: ['P18'], start: { lat: 10, lon: 10, zoom: 4 }, startMode: 'view' }, placeItems());
+    await page.route(`**/api/campaigns/${slug}*`, r => r.request().method() === 'PUT' ? r.fulfill({ json: { ok: true } }) : r.fallback());
+    await page.locator('#f-save').click();
+    await expect(page).toHaveURL(new RegExp(`/of/${slug}`));
+    await expect(chip(page, 'all')).toHaveText('5');
+    await expect.poll(() => page.evaluate(() => { const m = (window as any).__gapmap.map; return m.getZoom() > 12 && Math.abs(m.getCenter().lat - 40.416) < 0.05; })).toBe(true);
+  });
+
+  test('lists, the editor and the menu use the chosen address', async ({ page }) => {
+    await page.goto('/');
+    seedCampaign('.e2e/gapmap.db', 'cemeteries-of-castile', 'e2e-prefix2', { title: 'Cemeteries', description: 'x', prefix: 'in', sparql: 'SELECT ?item WHERE { ?item wdt:P31 wd:Q39614 } LIMIT 50', props: ['P18'], start: { lat: CENTER.lat, lon: CENTER.lon, zoom: 14 } }, placeItems());
+    await page.goto('/campaigns');
+    await expect(page.locator('.campcard', { hasText: 'Cemeteries' }).locator('a.stretch')).toHaveAttribute('href', '/in/cemeteries-of-castile');
+    await devLogin(page, 'e2e-prefix2');
+    await page.goto('/in/cemeteries-of-castile/edit');
+    await expect(page.locator('#f-prefix .chip.on')).toHaveText('in');
+    await page.goto('/in/cemeteries-of-castile');
+    await page.locator('#menu').click();
+    await expect(page.locator('#drawer a[href="/in/cemeteries-of-castile/edit"]')).toHaveCount(1);
+    // the open campaign also sits at the top of the menu: name, progress, owner and its link
+    const box = page.locator('#drawer .camp-box');
+    await expect(box).toContainText('Cemeteries');
+    await expect(box).toContainText('2 of 5 done');
+    await expect(box).toContainText('by e2e-prefix2');
+    await expect(box.locator('code')).toContainText('/in/cemeteries-of-castile');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await box.locator('#drawer-share').click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/in\/cemeteries-of-castile$/);
   });
 });
 
@@ -605,7 +803,7 @@ test.describe('campaign cover photos and the campaign welcome card', () => {
     await expect(page).toHaveURL(/\/c\/covered$/);
   });
 
-  test('opening a campaign shows its welcome card once, and the menu brings it back', async ({ page }) => {
+  test('opening a campaign shows its welcome card once, and the menu brings it back', async ({ page, context }) => {
     await page.goto('/');
     seedCampaign('.e2e/gapmap.db', 'briefed', 'organizer', { title: 'Bridge hunt', description: 'Find every bridge.', sparql: 'SELECT ?item WHERE { ?item wdt:P31 wd:Q12280 } LIMIT 50', props: ['P18'], start: { lat: CENTER.lat, lon: CENTER.lon, zoom: 14 }, cover: 'Test cover.jpg' }, placeItems());
     await page.goto('/c/briefed');
@@ -616,6 +814,11 @@ test.describe('campaign cover photos and the campaign welcome card', () => {
     await expect(intro).toContainText('2 of 5 done');
     await expect(intro.locator('progress')).toHaveAttribute('value', '40');
     await expect(intro.locator('.credit-line')).toContainText('Jane Doe');                    // the cover is credited here, too
+    await expect(intro.locator('.intro-share code')).toContainText('/c/briefed');            // the box shows the campaign's own address ...
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await intro.locator('#intro-share').click();                                                 // ... and hands it on
+    await expect(page.locator('#status')).toContainText('Link copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^http:\/\/localhost:\d+\/c\/briefed$/);
     await intro.locator('.intro-close').click();
     await expect(intro).toBeHidden();
     await page.reload();

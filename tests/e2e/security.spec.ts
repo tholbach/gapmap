@@ -258,6 +258,22 @@ test.describe('link previews', () => {
   });
 });
 
+test.describe('campaign addresses on the server', () => {
+  test('the other two opening words lead to the chosen address (permanently, with the view), and the preview names it', async ({ page }) => {
+    await page.goto('/');
+    seedCampaign(DB, 'monuments-in-castile', 'someone', { title: 'Monuments', description: 'x', prefix: 'of', sparql: 'SELECT ?item WHERE { ?item wdt:P31 wd:Q1 } LIMIT 5', props: ['P18'], start: { lat: 40, lon: -4, zoom: 8 } }, placeItems());
+    for (const from of ['/c/monuments-in-castile', '/in/monuments-in-castile/']) {
+      const r = await page.request.get(from + '?item=Q101&z=15', { maxRedirects: 0 });
+      expect(r.status()).toBe(301);
+      expect(r.headers()['location']).toBe('/of/monuments-in-castile?item=Q101&z=15');
+    }
+    const ok = await page.request.get('/of/monuments-in-castile', { maxRedirects: 0 });
+    expect(ok.status()).toBe(200);
+    expect(await ok.text()).toMatch(/og:url" content="http:\/\/localhost:\d+\/of\/monuments-in-castile"/);
+    expect((await page.request.get('/in/does-not-exist', { maxRedirects: 0 })).status()).toBe(200);     // unknown names fall through to the app, which says so
+  });
+});
+
 test.describe('attacks from another website', () => {
   test('a forged cross-site request cannot create anything, even with the visitor logged in', async ({ page, context }) => {
     await mockWorld(page);

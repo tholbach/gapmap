@@ -24,20 +24,20 @@ export function getCampaign(slug: string): Campaign | null {
 }
 
 /** Public campaigns only. Private maps never appear in this list. */
-export function listCampaigns(): Pick<Campaign, 'slug' | 'title' | 'owner' | 'description' | 'cover'>[] {
+export function listCampaigns(): Pick<Campaign, 'slug' | 'prefix' | 'title' | 'owner' | 'description' | 'cover'>[] {
   return (db.prepare('SELECT slug, owner, json FROM campaigns ORDER BY created DESC LIMIT 500').all() as any[])
     .map(r => ({ slug: r.slug, owner: r.owner, json: JSON.parse(r.json) }))
     .filter(r => r.json.visibility !== 'private')
     .slice(0, 200)
-    .map(r => ({ slug: r.slug, owner: r.owner, title: r.json.title, description: String(r.json.description ?? '').slice(0, 160), ...(r.json.cover ? { cover: String(r.json.cover) } : {}) }));
+    .map(r => ({ slug: r.slug, owner: r.owner, title: r.json.title, ...(r.json.prefix ? { prefix: r.json.prefix } : {}), description: String(r.json.description ?? '').slice(0, 160), ...(r.json.cover ? { cover: String(r.json.cover) } : {}) }));
 }
 
 /** Public campaigns created by this user. */
-export function listOwned(user: string): Pick<Campaign, 'slug' | 'title'>[] {
+export function listOwned(user: string): Pick<Campaign, 'slug' | 'prefix' | 'title'>[] {
   return (db.prepare('SELECT slug, json FROM campaigns WHERE owner = ? ORDER BY created DESC').all(user) as any[])
     .map(r => ({ slug: r.slug, json: JSON.parse(r.json) }))
     .filter(r => r.json.visibility !== 'private')
-    .map(r => ({ slug: r.slug, title: r.json.title }));
+    .map(r => ({ slug: r.slug, title: r.json.title, ...(r.json.prefix ? { prefix: r.json.prefix } : {}) }));
 }
 
 /** A user's own private maps. */

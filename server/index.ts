@@ -7,8 +7,9 @@ import { BASE_URL } from './auth';
 import { getCampaign } from './db';
 import { checkTokenKey } from './tokens';
 import { injectShareMeta } from './meta';
+import { CAMPAIGN_RE, campaignPath } from '../core/links';
 
-// Production: serve the built frontend, with SPA fallback (for /c/<slug>). (GAPMAP_DIST: the end-to-end tests serve their own build.)
+// Production: serve the built frontend, with SPA fallback (for /c/<slug>, /of/<slug>, /in/<slug>). (GAPMAP_DIST: the end-to-end tests serve their own build.)
 const DIST = process.env.GAPMAP_DIST ?? 'dist';
 if (existsSync(DIST)) {
   // Built files have a hash in their name, so browsers and CDNs may keep them forever. The page itself is always rechecked.
@@ -20,8 +21,12 @@ if (existsSync(DIST)) {
   const page = readFileSync(`${DIST}/index.html`, 'utf8');
   app.get('*', c => {
     // A campaign link gets its own title, description and cover photo in the HTML (for link previews).
-    const m = /^\/c\/([A-Za-z0-9_-]{3,40})\/?$/.exec(new URL(c.req.url).pathname);
-    return c.html(m ? injectShareMeta(page, BASE_URL, getCampaign(m[1])) : page, 200, { 'Cache-Control': 'no-cache' });
+    const url = new URL(c.req.url);
+    const m = CAMPAIGN_RE.exec(url.pathname);
+    const camp = m && /^[A-Za-z0-9_-]{3,40}$/.test(m[2]) ? getCampaign(m[2]) : null;
+    // Every campaign opens under any of the three words, but has one address: the others lead there.
+    if (camp && camp.visibility !== 'private' && url.pathname.replace(/\/$/, '') !== campaignPath(camp)) return c.redirect(campaignPath(camp) + url.search, 301);
+    return c.html(camp ? injectShareMeta(page, BASE_URL, camp) : page, 200, { 'Cache-Control': 'no-cache' });
   });
 }
 

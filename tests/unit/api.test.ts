@@ -159,6 +159,7 @@ describe('public campaigns: checks that run before anything reaches Wikidata', (
     expect((await call('PUT', '/api/campaigns/ok-name', 'gina', { ...good, sparql: 'SELECT ?item WHERE { ?item wdt:P31 wd:Q39614 }' })).json.error).toMatch(/LIMIT/);
     expect((await call('PUT', '/api/campaigns/ok-name', 'gina', { ...good, props: ['P999'] })).json.error).toMatch(/image statement/);
     expect((await call('PUT', '/api/campaigns/ok-name', 'gina', { ...good, categories: ['Bad [[name]]'] })).status).toBe(400);
+    expect((await call('PUT', '/api/campaigns/ok-name', 'gina', { ...good, prefix: 'api' })).status).toBe(400);          // only c, of and in are address words
   });
 
   it('falls back to Accept-Language when the app does not say which language it wants', async () => {

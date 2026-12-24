@@ -1,6 +1,6 @@
 /**
  * A shareable map view, kept in the address bar: where the map looks (lat, lon, zoom) and which item is open.
- * It rides on whatever page is open, so the same link shape works on the explore map, on a campaign (/c/<slug>)
+ * It rides on whatever page is open, so the same link shape works on the explore map, on a campaign (/c/<slug>, /of/<slug>, /in/<slug>)
  * and on a private map (/m/<slug>):
  *   /?lat=40.41680&lon=-3.70380&z=16.5&item=Q101
  *   /c/monuments?item=Q101
@@ -37,4 +37,4 @@ export function viewQuery(v: View): string {
 }
 
 /** Only these pages show the map and so carry a view: the explore map, a campaign and a private map. */
-export const isMapPath = (path: string) => path === '/' || /^\/(?:c|m)\/[^/]+\/?$/.test(path) && !/\/edit\/?$/.test(path);
+export const isMapPath = (path: string) => path === '/' || /^\/(?:c|of|in|m)\/[^/]+\/?$/.test(path);

@@ -97,6 +97,9 @@ export async function mockWorld(page: Page, opts: { photon?: unknown[]; hostile?
   });
   await page.route('https://commons.wikimedia.org/wiki/Special:FilePath/**', r => r.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from(PIXEL, 'base64') }));
 
+  // The campaign editor tests its query by itself after a short pause; by default that answers quickly and never reaches Wikidata.
+  await page.route('**/api/test', r => r.fulfill({ json: { items: 3, missing: 2, warnings: [] } }));
+
   // Photon place search.
   const found = opts.photon ?? (hostile
     ? [{ geometry: { coordinates: [-4.1, 40.9] }, properties: { name: XSS, osm_key: 'place', osm_value: 'city', state: XSS2, country: XSS } }]

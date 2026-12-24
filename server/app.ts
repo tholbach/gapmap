@@ -17,6 +17,8 @@ import { MAX_UPLOAD_BYTES, buildFilePage, validateMeta } from '../core/upload';
 import { COMMONS_API, WIKIDATA_API, WIKI_TARGET } from './wikis';
 import { fileExists, uploadFile } from './mediawiki';
 import { setItemImage } from './wikidata';
+import { isPrefix } from '../core/links';
+import { sharedRun } from './runs';
 import { editSummary } from './summary';
 import { cleanUploadedJpeg } from './photo';
 import { canUpload, uploadAccess } from './uploadAuth';
@@ -147,6 +149,7 @@ function validate(b: any, lang: Lang): Campaign | string {
   const categories = (Array.isArray(b.categories) ? b.categories : [])
     .map((c: unknown) => String(c).replace(/^\s*Category:/i, '').replace(/_/g, ' ').trim()).filter(Boolean);
   if (categories.length > 10 || categories.some((c: string) => c.length > 200 || /[\[\]{}|<>#]/.test(c))) return m('srv.cats');
+  if (b.prefix !== undefined && !isPrefix(b.prefix)) return m('srv.slug');
   if (b.startMode !== undefined && b.startMode !== 'data' && b.startMode !== 'view') return m('srv.start');
   let cover: string | undefined;
   if (b.cover !== undefined && b.cover !== null && String(b.cover).trim() !== '') {
@@ -154,7 +157,7 @@ function validate(b: any, lang: Lang): Campaign | string {
     if (!cover) return m('srv.badCover');
   }
   return {
-    slug: b.slug, title: String(b.title), description: String(b.description ?? '').slice(0, 1000),
+    slug: b.slug, ...(b.prefix && b.prefix !== 'c' ? { prefix: b.prefix } : {}), title: String(b.title), description: String(b.description ?? '').slice(0, 1000),
     sparql: String(b.sparql), props, start: { lat: s.lat, lon: s.lon, zoom: s.zoom }, categories: [...new Set<string>(categories)], ...(cover ? { cover } : {}), ...(b.startMode ? { startMode: b.startMode } : {}),
   };
 }
@@ -168,7 +171,17 @@ async function limited<T>(user: string, fn: () => Promise<T>): Promise<T | 'busy
   st.busy = true;
   try { return await fn(); } finally { st.busy = false; st.last = Date.now(); }
 }
-const busy = (c: Context) => c.json({ error: t('srv.busy', {}, langOf(c)) }, 429);
+/** "Wait a moment": says how many seconds, so the editor's automatic test can try again by itself. */
+const busy = (c: Context, user?: string) => {
+  const st = user ? userRuns.get(user) : undefined;
+  const wait = st ? (st.busy ? 5 : Math.max(1, Math.ceil((10_000 - (Date.now() - st.last)) / 1000))) : 5;
+  return c.json({ error: t('srv.busy', {}, langOf(c)), busy: true, retryAfter: wait }, 429, { 'Retry-After': String(wait) });
+};
+/** A failure that says nothing about the query itself: Wikidata too slow, too busy or not reachable. */
+const retryable = (e: unknown) => (e instanceof I18nError && (e.key === 'err.slow' || e.key === 'err.rate')) || ['TimeoutError', 'AbortError', 'TypeError'].includes((e as Error)?.name);
+/** Who had a check fail for such a reason, and when: only then may a campaign be saved without the check. */
+const unverifiedOk = new Map<string, number>();
+const failKey = (user: string, sig: string) => `${user}\n${sig}`;
 
 // Test a query without saving it (the editor's "Test query" button).
 app.post('/api/test', async c => {
@@ -180,11 +193,18 @@ app.post('/api/test', async c => {
   const props = (Array.isArray(b?.props) ? b.props : []).filter((p: string) => IMAGE_PROPS.some(i => i.id === p));
   if (!props.length) return c.json({ error: t('srv.needProp', {}, langOf(c)) }, 400);
   try {
-    const r = await limited(user, () => runCampaign({ sparql: b.sparql, props }));
-    if (r === 'busy') return busy(c);
+    const s = await sharedRun({ sparql: b.sparql, props }, runCampaign, fn => limited(user, fn));
+    if (s === 'busy') return busy(c, user);
+    const r = s.items;
     const missing = r.filter(i => props.some((p: string) => !i.have[p])).length;
     return c.json({ items: r.length, missing, warnings: chk.tips });
-  } catch (e) { return c.json({ error: errText(e, langOf(c)) }, 422); }
+  } catch (e) {
+    if (retryable(e)) {
+      unverifiedOk.set(failKey(user, JSON.stringify([String(b.sparql), [...props].sort()])), Date.now());      // the person may now save this query anyway
+      return c.json({ error: errText(e, langOf(c)), retryable: true }, 503);
+    }
+    return c.json({ error: errText(e, langOf(c)) }, 422);
+  }
 });
 
 app.put('/api/campaigns/:slug', async c => {
@@ -223,19 +243,29 @@ app.put('/api/campaigns/:slug', async c => {
   // Gate: a new or changed query must run successfully on Wikidata and return something.
   const changed = !existing || existing.sparql !== v.sparql || [...existing.props].sort().join() !== [...v.props].sort().join();
   let items = null;
-  if (changed) {
+  // Wikidata being slow says nothing about the query. After such a failure the person may save anyway ("unverified"); the
+  // places are then loaded in the background. Only for that very query, and only shortly after the failed check.
+  const unverified = body?.unverified === true && changed && (unverifiedOk.get(failKey(user, JSON.stringify([v.sparql, [...v.props].sort()]))) ?? 0) > Date.now() - 30 * 60_000;
+  if (changed && !unverified) {
     try {
-      const r = await limited(user, () => runCampaign(v));
-      if (r === 'busy') return busy(c);
-      if (!r.length) return c.json({ error: t('srv.noItems', {}, lang) }, 422);
-      items = r;
-    } catch (e) { return c.json({ error: t('srv.notSaved', { msg: errText(e, lang) }, lang) }, 422); }
+      const s = await sharedRun(v, runCampaign, fn => limited(user, fn));
+      if (s === 'busy') return busy(c, user);
+      if (!s.items.length) return c.json({ error: t('srv.noItems', {}, lang) }, 422);
+      items = s.items;
+    } catch (e) {
+      if (retryable(e)) {
+        unverifiedOk.set(failKey(user, JSON.stringify([v.sparql, [...v.props].sort()])), Date.now());
+        return c.json({ error: t('srv.notSaved', { msg: errText(e, lang) }, lang), retryable: true }, 503);
+      }
+      return c.json({ error: t('srv.notSaved', { msg: errText(e, lang) }, lang) }, 422);
+    }
   }
   // "Show all places": the stored start view becomes the middle of the data (the app also refits when it loads the places).
   if (v.startMode !== 'view' && items?.length) v.start = dataView(items);
   const r = saveCampaign(v, user);
   if (items) storeResult(v, items);
-  return c.json({ result: r, items: items?.length ?? null });
+  else if (unverified) void refresh(v).catch(() => { /* the campaign page shows the error and retries */ });
+  return c.json({ result: r, items: items?.length ?? null, unverified: unverified || undefined });
 });
 
 const gzipAsync = promisify(gzip);

@@ -10,7 +10,7 @@ Three kinds of users shape the order of work:
 
 ## Status (v0.1, local only)
 
-Done: explore map, clustered pins, campaigns at `/c/<slug>`, campaign editor with query test, start point, choice of photo statements, Wikimedia login, per-owner editing, fast loading (split queries plus `runFirst` hint), clear timeout message.
+Done: explore map, clustered pins, campaigns at `/c/<slug>`, `/of/<slug>` or `/in/<slug>` (chosen per campaign), campaign editor with query test, start point, choice of photo statements, Wikimedia login, per-owner editing, fast loading (split queries plus `runFirst` hint), clear timeout message.
 
 Known gaps: no upload, no cache, login only works with a normal (non-owner-only) OAuth client, no deployment, no PWA.
 
