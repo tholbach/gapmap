@@ -1,6 +1,7 @@
 import { I18nError } from '../core/i18n';
 import { USER_AGENT } from './ua';
 import { securityLog } from './log';
+import { APP_VERSION } from './version';
 
 /** Talking to a MediaWiki API with a bearer token. Writing is never retried automatically: a retry could upload twice. */
 type Fetch = typeof fetch;
@@ -20,11 +21,13 @@ export async function api(url: string, bearer: string | null, init: RequestInit,
 /**
  * The change tag GapMap puts on its edits (CHANGE_TAG, for example "GapMap"), so the community and the operator can
  * find, count and patrol them. A tag has to be defined on each wiki first (Special:Tags, done by an administrator), so
- * it is off until the operator sets it. Without it, MediaWiki still marks every edit made through the OAuth client
+ * it is off until the operator sets it. "{version}" in it stands for the release ("GapMap {version}" gives "GapMap 3.0"), so a
+ * release can be told from another; each tag name has to be defined once on each wiki. Without it, MediaWiki still marks every edit made through the OAuth client
  * with a tag naming the client.
  */
 export const changeTag = (): string | null => {
-  const v = (process.env.CHANGE_TAG ?? '').trim();
+  // "{version}" becomes the release, so CHANGE_TAG="GapMap {version}" tags edits "GapMap 3.0"
+  const v = (process.env.CHANGE_TAG ?? '').replace(/\{version\}/g, APP_VERSION).trim();
   return /^[^\u0000-\u001f|,#<>[\]{}]{1,80}$/.test(v) ? v : null;
 };
 

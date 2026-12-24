@@ -4,7 +4,7 @@
  * (Wikidata, Commons and the Query Service all allow this header in CORS requests.)
  * The server uses its own fetch with a real User-Agent (see server/ua.ts).
  */
-export const APP_NAME = 'GapMap/0.1';
+export const APP_NAME = 'GapMap/3.0';
 
 export const wmFetch: typeof fetch = (input, init = {}) => {
   const about = typeof location !== 'undefined' ? ` (${location.origin}/about)` : '';

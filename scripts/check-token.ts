@@ -36,7 +36,7 @@ export async function checkToken(token: string, doFetch: typeof fetch = fetch): 
   for (const target of TARGETS) {
     const params = new URLSearchParams({ action: 'query', meta: 'userinfo|tokens', uiprop: 'rights|groups', type: 'csrf', format: 'json', formatversion: '2' });
     try {
-      const res = await doFetch(`${target.api}?${params}`, { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'GapMap/0.1 (token check, read-only)' } });
+      const res = await doFetch(`${target.api}?${params}`, { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'GapMap/3.0 (token check, read-only)' } });
       const body = (await res.json().catch(() => ({}))) as any;
       if (body.error || !res.ok) {
         reports.push({ wiki: target.name, status: res.status === 401 || res.status === 403 || /oauth|token|authoriz/i.test(String(body.error?.code)) ? 'not-accepted' : 'error', detail: hide(`${body.error?.code ?? 'HTTP ' + res.status}: ${String(body.error?.info ?? '').slice(0, 160)}`) });
