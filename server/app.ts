@@ -215,7 +215,7 @@ app.post('/api/test', async c => {
 app.put('/api/campaigns/:slug', async c => {
   const user = currentUser(c);
   if (!user) return c.json({ error: t('srv.login', {}, langOf(c)) }, 401);
-  const body = await c.req.json().catch(() => null);
+  const body: any = await c.req.json().catch(() => null);
   const lang = langOf(c);
   const v = validate({ ...body, slug: c.req.param('slug') }, lang);
   if (typeof v === 'string') return c.json({ error: v }, 400);
