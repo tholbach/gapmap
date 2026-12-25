@@ -1,0 +1,10 @@
+{
+  "name": "GapMap",
+  "short_name": "GapMap",
+  "description": "Find Wikidata items that need a photo.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#087f5b",
+  "theme_color": "#087f5b",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
