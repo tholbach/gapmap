@@ -501,7 +501,7 @@ test.describe('private maps (logged in)', () => {
     await page.goto('/maps');
     await page.locator('#nm input').fill('Weekend tour');
     await page.locator('#nm button').click();
-    await expect(page).toHaveURL(/\/m\/m-[0-9a-f]{10}$/);
+    await expect(page).toHaveURL(/\/m\/m-[0-9a-f]{10}(\?.*)?$/);      // the map view may already be in the address
     await expect(page.locator('#title')).toHaveText('🔒 Weekend tour');
     await expect(page.locator('#status')).toContainText('no places yet');
 
