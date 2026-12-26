@@ -550,8 +550,10 @@ test.describe('private maps (logged in)', () => {
     await page.goto('/campaigns');
     await expect(page.locator('#cl-list > :first-child')).toHaveAttribute('href', '/new');   // the first entry of the list
     await page.locator('#menu').click();
-    await expect(page.locator('#drawer a[href="/new"]')).toBeVisible();
-    await page.locator('#drawer a[href="/new"]').click();
+    await expect(page.locator('#drawer a[href="/campaigns"]')).toBeVisible();
+    await expect(page.locator('#drawer a[href="/new"]')).toHaveCount(0);                   // new campaigns start from the list
+    await page.locator('#drawer a[href="/campaigns"]').click();
+    await page.locator('#cl-list a[href="/new"]').click();
     await expect(page.locator('#editor h2')).toHaveText('New campaign');
     await expect(page.locator('.mode.on')).toContainText('Easy');
     await page.locator('.mode[data-mode=advanced]').click();
