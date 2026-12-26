@@ -582,7 +582,6 @@ function drawer() {
     ${campBox}
     ${row(t('drawer.explore'), 'href="/" data-nav')}
     ${row(t('nav.campaigns'), 'href="/campaigns" data-nav')}
-    ${user ? row(t('drawer.new'), 'href="/new" data-nav') : ''}
     ${user ? row(t('nav.myMaps'), 'href="/maps" data-nav') : ''}
     ${campaign && !isPrivate() && (campaign.cover || campaign.description) && !mine ? `<h3>${t('drawer.thisCampaign')}</h3>${row(t('drawer.aboutCampaign'), 'class="link" id="about-campaign"', 'button')}` : ''}
     ${mine && !isPrivate() ? `<h3>${t('drawer.thisCampaign')}</h3>${row(t('drawer.aboutCampaign'), 'class="link" id="about-campaign"', 'button')}${row(t('drawer.edit'), `href="${campaignPath(campaign!)}/edit" data-nav`)}${row(t('drawer.refresh'), 'class="link" id="refresh"', 'button')}` : ''}
