@@ -212,7 +212,7 @@ const en = {
   // ---- category picker
   'cat.header': 'Categories',
   'cat.why.item': "this item's own Commons category", 'cat.why.neighbors': 'used by nearby photos',
-  'cat.why.type': 'the kind of place, in its area', 'cat.why.year': 'the year the photo was taken',
+  'cat.why.type': 'experimental: the kind of place, in its area', 'cat.why.year': 'experimental: the year the photo was taken',
   'cat.why.place': 'broader: the place (use only if nothing more specific fits)', 'cat.why.search': 'your choice',
   'cat.campaign': 'campaign', 'cat.looking': 'Looking for categories…', 'cat.search': 'Search more Commons categories…',
   'cat.none': 'No suggestions found. Search below.', 'cat.fail': 'Could not load suggestions. Search below.',
@@ -504,7 +504,7 @@ const es: Dict = {
 
   'cat.header': 'Categorías',
   'cat.why.item': 'la categoría propia de este elemento en Commons', 'cat.why.neighbors': 'usada por fotos cercanas',
-  'cat.why.type': 'el tipo de lugar, en su zona', 'cat.why.year': 'el año en que se hizo la foto',
+  'cat.why.type': 'experimental: el tipo de lugar, en su zona', 'cat.why.year': 'experimental: el año en que se hizo la foto',
   'cat.why.place': 'más amplia: el lugar (úsala solo si nada más específico encaja)', 'cat.why.search': 'tu elección',
   'cat.campaign': 'campaña', 'cat.looking': 'Buscando categorías…', 'cat.search': 'Buscar más categorías de Commons…',
   'cat.none': 'No hay sugerencias. Busca abajo.', 'cat.fail': 'No se pudieron cargar las sugerencias. Busca abajo.',
@@ -787,7 +787,7 @@ const de: Dict = {
 
   'cat.header': 'Kategorien',
   'cat.why.item': 'die eigene Commons-Kategorie dieses Objekts', 'cat.why.neighbors': 'von Fotos in der Nähe verwendet',
-  'cat.why.type': 'die Art des Objekts, in seiner Gegend', 'cat.why.year': 'das Jahr der Aufnahme',
+  'cat.why.type': 'experimentell: die Art des Objekts, in seiner Gegend', 'cat.why.year': 'experimentell: das Jahr der Aufnahme',
   'cat.why.place': 'allgemeiner: der Ort (nur verwenden, wenn nichts Genaueres passt)', 'cat.why.search': 'deine Auswahl',
   'cat.campaign': 'Kampagne', 'cat.looking': 'Kategorien werden gesucht…', 'cat.search': 'Weitere Commons-Kategorien suchen…',
   'cat.none': 'Keine Vorschläge gefunden. Suche unten.', 'cat.fail': 'Vorschläge konnten nicht geladen werden. Suche unten.',
