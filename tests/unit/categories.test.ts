@@ -26,10 +26,10 @@ describe('findRedundant', () => {
 
 describe('isNoise', () => {
   it('filters photographer and workflow categories out of the suggestions', () => {
-    for (const n of ['Photographs by John Doe', 'Quality images', 'Uploaded via Campaign:Wiki Loves Monuments', 'CC-BY-SA-4.0', 'Wiki Loves Monuments 2024', 'Files needing categories']) {
+    for (const n of ['Photographs by John Doe', 'Quality images', 'Uploaded via Campaign:Wiki Loves Monuments', 'CC-BY-SA-4.0', 'Wiki Loves Monuments 2024', 'Files needing categories', 'September 2026 in Kraków', 'Town halls in the Netherlands photographed in 2022', 'Orthophotos of Landkreis Biberach (PAN)', 'Vehicles in Kesklinn']) {
       expect(isNoise(n), n).toBe(true);
     }
-    for (const n of ['Plaza Mayor, Salamanca', 'Cemeteries in Spain', 'Salamanca']) expect(isNoise(n), n).toBe(false);
+    for (const n of ['Plaza Mayor, Salamanca', 'Cemeteries in Spain', 'Salamanca', 'March on Rome']) expect(isNoise(n), n).toBe(false);
   });
 });
 
@@ -63,7 +63,7 @@ describe('suggestCategories patterns', () => {
   const id = (q: string, rank?: string) => st({ id: q }, rank);
 
   /** A church in a village, in a province, in a region. Only `existing` categories exist on Commons. */
-  const wiki = (church: string, existing: string[], itemClaims: object = {}, nearby: string[] = []) => (async (url: string) => {
+  const wiki = (church: string, existing: string[], itemClaims: object = {}, nearby: string[] = [], more: object = {}) => (async (url: string) => {
     const u = new URL(url);
     const p = u.searchParams;
     let body: any;
@@ -74,6 +74,7 @@ describe('suggestCategories patterns', () => {
         Qvillage: { P373: [st('Villa')], P131: [id('Qprov')] },
         Qprov: { P373: [st('Province of X')], P131: [id('Qregion')] },
         Qregion: { P373: [st('Region')] },
+        ...more,
       };
       const ids = p.get('ids')!.split('|');
       body = { entities: Object.fromEntries(ids.map(i => [i, { claims: data[i] ?? {} }])) };
@@ -90,8 +91,8 @@ describe('suggestCategories patterns', () => {
   }) as unknown as typeof fetch;
 
   // The item lookup is memoised per id, so every case uses its own id for the church.
-  const run = async (qid: string, existing: string[], year?: number, extra: object = {}, nearby: string[] = []) => {
-    const fake = wiki(qid, existing, extra, nearby);
+  const run = async (qid: string, existing: string[], year?: number, extra: object = {}, nearby: string[] = [], more: object = {}) => {
+    const fake = wiki(qid, existing, extra, nearby, more);
     return (await suggestCategories({ qid, lat: 42 + Number(qid.slice(1)) / 100, lon: -3 }, { fetch: fake, year })).map(s => [s.source, s.name, s.preselect]);
   };
 
@@ -111,8 +112,8 @@ describe('suggestCategories patterns', () => {
 
   it('preselects the type pattern rather than a category of nearby photos', async () => {
     expect(await run('Q4', ['Views from the castle', 'Churches in Villa'], undefined, {}, ['Views from the castle'])).toEqual([
-      ['neighbors', 'Views from the castle', false],
       ['type', 'Churches in Villa', true],
+      ['neighbors', 'Views from the castle', false],
     ]);
   });
 
@@ -129,6 +130,16 @@ describe('suggestCategories patterns', () => {
 
   it('finds type categories that are named with "of"', async () => {
     expect(await run('Q7', ['Churches of the province of X'])).toEqual([['type', 'Churches of the province of X', true]]);
+  });
+
+  it('preselects only one type: the closest one, and a catch-all class last', async () => {
+    const types = { P31: [id('Qmon'), id('Qabbey'), id('Qclass')] };
+    const more = { Qmon: { P373: [st('Monuments and memorials')] }, Qabbey: { P373: [st('Monasteries')] } };
+    expect(await run('Q8', ['Monuments and memorials in Villa', 'Monasteries in Region', 'Churches in the province of X'], undefined, types, [], more)).toEqual([
+      ['type', 'Monuments and memorials in Villa', false],
+      ['type', 'Monasteries in Region', false],
+      ['type', 'Churches in the province of X', true],
+    ]);
   });
 
   it('offers no year without a date in the photo', async () => {

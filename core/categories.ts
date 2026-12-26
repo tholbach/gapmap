@@ -34,7 +34,10 @@ const bare = (t: string) => t.replace(/^Category:/i, '').replace(/_/g, ' ').trim
 /** Categories that describe the photographer or workflow, not the subject. Not useful as suggestions. */
 const NOISE = /^(Photographs|Images|Pictures|Files|Media|Videos?) (by|from|of user|contributed|needing|taken|uploaded)|^(Quality|Featured|Valued) |^Uploaded |^Taken with|^CC-|^Self-published|^License|^Cameras? |^\d{4} (in|photographs)|^Files? (with|missing|needing)|^Photographs? by|^Wiki Loves/i;
 
-export const isNoise = (name: string) => NOISE.test(name);
+/** Noise that can appear anywhere in the name: "September 2026 in Kraków", "... photographed in 2022", orthophotos. */
+const NOISE_ANYWHERE = /\b(January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\b|photographed in \d{4}|orthophotos?\b|^(People|Vehicles) in /i;
+
+export const isNoise = (name: string) => NOISE.test(name) || NOISE_ANYWHERE.test(name);
 
 /** Check names against Commons: exists? category-redirect? direct parent categories? (max 50 names per call) */
 export async function checkCategories(names: string[], opts: CatOpts = {}): Promise<CatInfo[]> {
@@ -150,7 +153,7 @@ function placeForms(place: string): string[] {
  * that belongs on the item's category, not on each photo) and "2026 in Burgos". A pattern is used only if the
  * category exists; if the town has none, the next level up is tried.
  */
-async function patternCategories(wd: WdInfo, year: number | undefined, opts: CatOpts): Promise<{ info: CatInfo; source: Source }[]> {
+async function patternCategories(wd: WdInfo, year: number | undefined, opts: CatOpts): Promise<{ info: CatInfo; source: Source; level: number }[]> {
   const types = wd.item.length ? [] : commonsCats(await entities(wd.typeIds, opts));
   if (!types.length && !year) return [];
   const levels = await placeChain(wd, opts);
@@ -168,13 +171,16 @@ async function patternCategories(wd: WdInfo, year: number | undefined, opts: Cat
   const found = new Map(checked.filter(i => i.exists && !i.softRedirect).map(i => [i.name, i]));
   return groups.flatMap(g => {
     const name = g.names.find(n => found.has(n));
-    return name ? [{ info: found.get(name)!, source: g.source }] : [];
+    if (!name) return [];
+    // 0 = the town, 1 = the level above, ...
+    const level = levels.findIndex(ps => ps.some(p => placeForms(p).some(form => name.endsWith(` ${form}`))));
+    return [{ info: found.get(name)!, source: g.source, level }];
   });
 }
 
 /**
- * Suggest categories for a photo of `it`. Ranked: the item's own Commons category, then categories shared by
- * photos already taken at the spot, then the patterns (type in place), the place (as a broader hint) and the year.
+ * Suggest categories for a photo of `it`. Ranked: the item's own Commons category, then the patterns (type in place),
+ * categories shared by photos already taken at the spot, the place (as a broader hint) and the year.
  * Place and year are never preselected.
  * Only categories that exist on Commons are returned.
  */
@@ -208,15 +214,21 @@ export async function suggestCategories(it: Pick<Item, 'qid' | 'lat' | 'lon'>, o
     return !i || (i.exists && !i.softRedirect);   // if the check itself failed, keep the candidate
   });
 
-  // Preselect: the item's own category; else the "type in place" patterns; else the neighbours' top category when at
+  // Preselect: the item's own category; else one "type in place" pattern; else the neighbours' top category when at
   // least two photos agree. Neighbours may show something else at the same spot, so a pattern wins over them.
   const best = valid.some(s => s.source === 'item') ? 'item' : valid.some(s => s.source === 'type') ? 'type' : null;
-  if (best) for (const s of valid) s.preselect = s.source === best;
+  if (best === 'item') for (const s of valid) s.preselect = s.source === 'item';
+  else if (best === 'type') {
+    const generic = (name: string) => /^Monuments and memorials /.test(name) ? 1 : 0;
+    const [first] = patterns.filter(p => p.source === 'type' && valid.some(s => s.name === p.info.name))
+      .sort((a, b) => generic(a.info.name) - generic(b.info.name) || a.level - b.level);
+    for (const s of valid) s.preselect = s.name === first?.info.name;
+  }
   else {
     const top = valid.find(s => s.source === 'neighbors');
     if (top && (top.count ?? 0) >= 2) top.preselect = true;
   }
-  const rank: Record<Source, number> = { item: 0, neighbors: 1, type: 2, place: 3, year: 4 };
+  const rank: Record<Source, number> = { item: 0, type: 1, neighbors: 2, place: 3, year: 4 };
   return valid.sort((a, b) => rank[a.source] - rank[b.source] || (b.count ?? 0) - (a.count ?? 0));
 }
 
