@@ -10,7 +10,11 @@ import type { Item } from './types';
  */
 
 export interface CatOpts { fetch?: typeof fetch; }
-export type Source = 'item' | 'neighbors' | 'place';
+export interface SuggestOpts extends CatOpts {
+  /** Year the photo was taken (from its EXIF data), for "<place> in <year>". */
+  year?: number;
+}
+export type Source = 'item' | 'neighbors' | 'type' | 'place' | 'year';
 export interface Suggestion { name: string; source: Source; count?: number; preselect: boolean; }
 export interface CatInfo { name: string; exists: boolean; softRedirect: boolean; parents: string[]; }
 
@@ -75,9 +79,10 @@ export function findRedundant(selected: CatInfo[]): { parent: string; child: str
 }
 
 /** Commons category of the item (P373 or Commons sitelink) and of the place it is in (P131). */
-const wdCache = new Map<string, Promise<{ item: string[]; place: string[] }>>();
+interface WdInfo { item: string[]; place: string[]; typeIds: string[]; placeIds: string[]; }
+const wdCache = new Map<string, Promise<WdInfo>>();
 /** Memoised per item, so the sheet's link and the category picker share one lookup. */
-function wikidataCategories(qid: string, opts: CatOpts): Promise<{ item: string[]; place: string[] }> {
+function wikidataCategories(qid: string, opts: CatOpts): Promise<WdInfo> {
   if (!wdCache.has(qid)) {
     const p = fetchWikidataCategories(qid, opts);
     wdCache.set(qid, p);
@@ -91,30 +96,91 @@ export async function itemCommonsCategory(qid: string, opts: CatOpts = {}): Prom
   return (await wikidataCategories(qid, opts)).item[0] ?? null;
 }
 
-async function fetchWikidataCategories(qid: string, opts: CatOpts): Promise<{ item: string[]; place: string[] }> {
+/** Values of the current statements: the preferred ones if there are any, never deprecated ones. */
+function current(entity: any, prop: string): any[] {
+  const claims: any[] = (entity?.claims?.[prop] ?? []).filter((c: any) => c.rank !== 'deprecated');
+  const preferred = claims.filter(c => c.rank === 'preferred');
+  return (preferred.length ? preferred : claims).map(c => c.mainsnak?.datavalue?.value).filter(Boolean);
+}
+
+async function entities(ids: string[], opts: CatOpts): Promise<any[]> {
+  if (!ids.length) return [];
+  const d = await api(WIKIDATA, { action: 'wbgetentities', ids: ids.join('|'), props: 'claims' }, opts);
+  return ids.map(id => d.entities?.[id]).filter(Boolean);
+}
+
+const commonsCats = (es: any[]) => [...new Set(es.flatMap(e => current(e, 'P373').map(String)))];
+const idsOf = (es: any[], prop: string) => [...new Set<string>(es.flatMap(e => current(e, prop).map(v => v.id)).filter(Boolean))].slice(0, 3);
+
+async function fetchWikidataCategories(qid: string, opts: CatOpts): Promise<WdInfo> {
   const d = await api(WIKIDATA, { action: 'wbgetentities', ids: qid, props: 'claims|sitelinks', sitefilter: 'commonswiki' }, opts);
   const e = d.entities?.[qid] ?? {};
-  const val = (c: any) => c.mainsnak?.datavalue?.value;
-  const item: string[] = (e.claims?.P373 ?? []).map(val).filter(Boolean).map(String);
+  const item = current(e, 'P373').map(String);
   const site = e.sitelinks?.commonswiki?.title as string | undefined;
   if (site?.startsWith('Category:')) item.push(bare(site));
-  const placeIds: string[] = (e.claims?.P131 ?? []).map((c: any) => val(c)?.id).filter(Boolean).slice(0, 3);
-  let place: string[] = [];
-  if (placeIds.length) {
-    const pd = await api(WIKIDATA, { action: 'wbgetentities', ids: placeIds.join('|'), props: 'claims' }, opts);
-    place = Object.values<any>(pd.entities ?? {}).flatMap(pe => (pe.claims?.P373 ?? []).map(val) as unknown[]).filter(Boolean).map(String);
+  const placeIds = idsOf([e], 'P131');
+  const place = commonsCats(await entities(placeIds, opts));
+  return { item: [...new Set<string>(item)], place, typeIds: idsOf([e], 'P31'), placeIds };
+}
+
+/** How far up the P131 chain the patterns look, e.g. town, province, region. */
+const PLACE_LEVELS = 3;
+
+/** Place categories from the most specific level upwards. `first` is already known from the item lookup. */
+async function placeChain(wd: WdInfo, opts: CatOpts): Promise<string[][]> {
+  const levels = [wd.place];
+  let es = await entities(wd.placeIds, opts);
+  while (levels.length < PLACE_LEVELS) {
+    es = await entities(idsOf(es, 'P131'), opts);
+    if (!es.length) break;
+    levels.push(commonsCats(es));
   }
-  return { item: [...new Set<string>(item)], place: [...new Set<string>(place)] };
+  return levels;
+}
+
+/** How a place can read inside a category name. Commons writes "the province of Burgos", Wikidata "Province of Burgos". */
+function placeForms(place: string): string[] {
+  const forms = [place, `the ${place}`];
+  if (/^(Province|Region|Community|District|Department|County) of /.test(place)) forms.push(`the ${place[0].toLowerCase()}${place.slice(1)}`);
+  return forms;
+}
+
+/**
+ * Categories built from patterns, such as "Churches in Burgos" (only for items without an own category, otherwise
+ * that belongs on the item's category, not on each photo) and "2026 in Burgos". A pattern is used only if the
+ * category exists; if the town has none, the next level up is tried.
+ */
+async function patternCategories(wd: WdInfo, year: number | undefined, opts: CatOpts): Promise<{ info: CatInfo; source: Source }[]> {
+  const types = wd.item.length ? [] : commonsCats(await entities(wd.typeIds, opts));
+  if (!types.length && !year) return [];
+  const levels = await placeChain(wd, opts);
+
+  // One group per wanted suggestion, each with its names ordered from best to worst.
+  const inPlaces = (head: string, preps: string[]) =>
+    levels.flat().flatMap(p => preps.flatMap(prep => placeForms(p).map(form => `${head} ${prep} ${form}`)));
+  const groups: { source: Source; names: string[] }[] = types.map(type => ({ source: 'type', names: inPlaces(type, ['in', 'of']) }));
+  if (year) groups.push({ source: 'year', names: inPlaces(String(year), ['in']) });
+
+  const all = groups.flatMap(g => g.names);
+  const batches: string[][] = [];
+  for (let i = 0; i < all.length; i += 50) batches.push(all.slice(i, i + 50));   // the API's limit per request
+  const checked = (await Promise.all(batches.map(b => checkCategories(b, opts)))).flat();
+  const found = new Map(checked.filter(i => i.exists && !i.softRedirect).map(i => [i.name, i]));
+  return groups.flatMap(g => {
+    const name = g.names.find(n => found.has(n));
+    return name ? [{ info: found.get(name)!, source: g.source }] : [];
+  });
 }
 
 /**
  * Suggest categories for a photo of `it`. Ranked: the item's own Commons category, then categories shared by
- * photos already taken at the spot, then the place (as a broader hint, never preselected).
+ * photos already taken at the spot, then the patterns (type in place), the place (as a broader hint) and the year.
+ * Place and year are never preselected.
  * Only categories that exist on Commons are returned.
  */
-export async function suggestCategories(it: Pick<Item, 'qid' | 'lat' | 'lon'>, opts: CatOpts = {}): Promise<Suggestion[]> {
+export async function suggestCategories(it: Pick<Item, 'qid' | 'lat' | 'lon'>, opts: SuggestOpts = {}): Promise<Suggestion[]> {
   const [wd, near] = await Promise.all([
-    wikidataCategories(it.qid, opts).catch(() => ({ item: [], place: [] })),
+    wikidataCategories(it.qid, opts).catch((): WdInfo => ({ item: [], place: [], typeIds: [], placeIds: [] })),
     nearbyFiles(it.lat, it.lon, 100, 12, opts.fetch).catch(() => []),
   ]);
 
@@ -130,21 +196,27 @@ export async function suggestCategories(it: Pick<Item, 'qid' | 'lat' | 'lon'>, o
   };
   wd.item.forEach(n => add(n, 'item'));
   neighbors.forEach(([n, c]) => add(n, 'neighbors', c));
+  const patterns = await patternCategories(wd, opts.year, opts).catch(() => []);
+  patterns.forEach(p => add(p.info.name, p.source));
   wd.place.forEach(n => add(n, 'place'));
 
-  const info = new Map((await checkCategories([...cands.keys()], opts).catch(() => [])).map(i => [i.name, i]));
+  const info = new Map(patterns.map(p => [p.info.name, p.info]));
+  const unchecked = [...cands.keys()].filter(n => !info.has(n));
+  for (const i of await checkCategories(unchecked, opts).catch(() => [])) info.set(i.name, i);
   const valid = [...cands.values()].filter(s => {
     const i = info.get(s.name);
     return !i || (i.exists && !i.softRedirect);   // if the check itself failed, keep the candidate
   });
 
-  // Preselect: the item's own category; else the neighbours' top category when at least two photos agree.
-  const hasItem = valid.some(s => s.source === 'item');
-  for (const s of valid) {
-    if (s.source === 'item') s.preselect = true;
-    else if (!hasItem && s.source === 'neighbors' && (s.count ?? 0) >= 2 && s === valid.find(x => x.source === 'neighbors')) s.preselect = true;
+  // Preselect: the item's own category; else the "type in place" patterns; else the neighbours' top category when at
+  // least two photos agree. Neighbours may show something else at the same spot, so a pattern wins over them.
+  const best = valid.some(s => s.source === 'item') ? 'item' : valid.some(s => s.source === 'type') ? 'type' : null;
+  if (best) for (const s of valid) s.preselect = s.source === best;
+  else {
+    const top = valid.find(s => s.source === 'neighbors');
+    if (top && (top.count ?? 0) >= 2) top.preselect = true;
   }
-  const rank: Record<Source, number> = { item: 0, neighbors: 1, place: 2 };
+  const rank: Record<Source, number> = { item: 0, neighbors: 1, type: 2, place: 3, year: 4 };
   return valid.sort((a, b) => rank[a.source] - rank[b.source] || (b.count ?? 0) - (a.count ?? 0));
 }
 

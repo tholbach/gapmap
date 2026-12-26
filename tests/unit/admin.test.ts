@@ -82,6 +82,19 @@ describe('the numbers', () => {
     expect((await call('GET', '/api/admin/accounts', 'Boss User')).json.find((a: any) => a.user === 'carol')).toMatchObject({ uploads: 1, links: 1, campaigns: 1, blocked: false });
   });
 
+  it('counts app opens as daily totals by kind of page and device, ignoring unknown pages and robots', async () => {
+    const open = (page: string | null, agent: string) => app.request('/api/me', { headers: { 'user-agent': agent, ...(page ? { 'x-page': page } : {}) } });
+    await open('map', 'Mozilla/5.0 (Android 16; Mobile)');
+    await open('map', 'Mozilla/5.0 (X11; Linux x86_64)');
+    await open('about', 'Mozilla/5.0 (X11; Linux x86_64)');
+    await open('map', 'Googlebot/2.1');
+    await open('<script>', 'Mozilla/5.0');
+    await open(null, 'curl/8');                                              // health checks send no page
+    const s = (await call('GET', '/api/admin/summary?days=7', 'Boss User')).json;
+    expect(s.days[s.days.length - 1].visits).toBe(3);
+    expect(s.pages).toEqual([{ page: 'map', n: 2, phones: 1 }, { page: 'about', n: 1, phones: 0 }]);
+  });
+
   it('exports CSV, and keeps a spreadsheet from running a file name as a formula', async () => {
     abuse.recordUpload('Eve', 'hash2', '=HYPERLINK("http://evil").jpg', 'Q3');
     const r = await call('GET', '/api/admin/export/uploads.csv', 'Boss User');

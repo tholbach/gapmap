@@ -22,7 +22,7 @@ import { sharedRun } from './runs';
 import { editSummary } from './summary';
 import { cleanUploadedJpeg } from './photo';
 import { canUpload, uploadAccess } from './uploadAuth';
-import { adminApp, countView, isAdmin, recordLink, touchActivity } from './admin';
+import { adminApp, countView, countVisit, isAdmin, recordLink, touchActivity } from './admin';
 import { I18nError, errText, t, type Lang } from '../core/i18n';
 import type { Context } from 'hono';
 import { wdFetch } from './wdqs';
@@ -60,6 +60,7 @@ app.get('/api/auth/dev-login', devLogin);
 app.get('/api/me', async c => {
   const user = currentUser(c);
   if (user) touchActivity(user);
+  countVisit(c.req.header('x-page'), c.req.header('user-agent'));    // the app sends x-page once, when it starts
   // canUpload: may this person upload photos right now? uploadTarget: where they would go ("test" = Test Commons).
   return c.json({ user, ...(isAdmin(user) ? { admin: true } : {}), devLogin: devLoginEnabled(c), canUpload: await canUpload(user), uploadTarget: WIKI_TARGET });
 });

@@ -54,6 +54,8 @@ let fitOnLoad = false;                   // set after a campaign was saved: the 
 let freshness: api.CampaignItems | null = null;
 type Filter = 'all' | 'missing' | 'done';
 let filter: Filter = 'all';
+/** How close to one of its places a visitor has to be for a campaign to open around them. */
+const AT_CAMPAIGN_M = 2000;
 
 const isPrivate = () => campaign?.visibility === 'private';
 const ago = (ts: number) => { const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? t('time.now') : m < 60 ? t('time.min', { n: m }) : t('time.hour', { n: Math.round(m / 60) }); };
@@ -214,8 +216,10 @@ async function load() {
       if (items.length) {
         const b = new maplibregl.LngLatBounds();
         items.forEach(i => b.extend([i.lon, i.lat]));
-        // Keep the creator's starting point unless the user has GPS (handled by locate()).
-        if (fitOnLoad || (!userLocated && campaign.startMode !== 'view' && linked.lat === undefined)) map.fitBounds(b, { padding: 60, maxZoom: 16, duration: fitOnLoad ? 900 : 0 });
+        // A visitor who is at one of the places stays where they are; anybody farther away is shown the campaign, not their own street.
+        const here = userPos;
+        if (!fitOnLoad && linked.lat === undefined && here && items.some(i => distanceM(i, here) <= AT_CAMPAIGN_M)) map.jumpTo({ center: [here.lon, here.lat], zoom: 15 });
+        else if (fitOnLoad || (campaign.startMode !== 'view' && linked.lat === undefined)) map.fitBounds(b, { padding: 60, maxZoom: 16, duration: fitOnLoad ? 900 : 0 });
       }
     } else {
       await loadExplore();
@@ -425,14 +429,15 @@ function showSheet(it: Item, zoom?: number) {
   }).catch(() => {});
 }
 /** What the photo flow does when "Upload" is pressed: send the cleaned photo and its details to our server. */
-async function uploadPhoto(d: PhotoDraft) {
+async function uploadPhoto(d: PhotoDraft, progress: (p: api.UploadProgress) => void) {
   const done = await api.uploadPhoto(d.file, {
     qid: d.qid, title: d.title, descriptions: d.descriptions, licence: d.licence, categories: d.categories, uncategorized: d.uncategorized,
     takenAt: d.takenAt, location: d.locationInFile && d.lat !== null && d.lon !== null ? { lat: d.lat, lon: d.lon } : null,
-  });
+  }, progress);
   if (!d.setImage) return done;
   // The photo is already on Commons at this point, so a problem with the Wikidata step is reported next to the success, not instead of it.
   try {
+    progress({ step: 'wikidata' });
     const r = await api.setItemImage(d.qid, done.filename);
     return { ...done, note: t(r.status === 'set' ? 'upload.imageSet' : 'upload.imageHas') };
   } catch (e) {
@@ -509,13 +514,11 @@ function setSelected(it: Pick<Item, 'lat' | 'lon'> | null) {
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
-let userLocated = false;
 let userPos: { lat: number; lon: number } | null = null;
 let marker: maplibregl.Marker | null = null;
 
 /** Put the blue dot where the phone is. Everything that shows a distance reads `userPos`, so it follows along. */
 function setPosition(p: GeolocationPosition) {
-  userLocated = true;
   userPos = { lat: p.coords.latitude, lon: p.coords.longitude };
   if (!marker) {
     const el = document.createElement('div');
@@ -668,7 +671,8 @@ async function route() {
     if (!isPrivate() && path.replace(/\/$/, '') !== campaignPath(campaign)) history.replaceState(history.state, '', campaignPath(campaign) + location.search);
     $('title').textContent = (isPrivate() ? '🔒 ' : '') + campaign.title;
     if (view.lat !== undefined) map.jumpTo({ center: [view.lon!, view.lat], zoom: view.zoom ?? campaign.start.zoom });   // a link beats the starting point and the GPS
-    else if (!userLocated) map.jumpTo({ center: [campaign.start.lon, campaign.start.lat], zoom: campaign.start.zoom });
+    else map.jumpTo({ center: [campaign.start.lon, campaign.start.lat], zoom: campaign.start.zoom });
+    exploreStartSeq++;                                   // a position still being looked up for the explore map must not move this one
     const mine = campaign;
     await load();
     if (campaign !== mine) return;                       // another page took over while loading
