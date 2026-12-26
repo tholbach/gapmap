@@ -69,7 +69,7 @@ running it safely is in [DEPLOY.md](DEPLOY.md).
 
 ## Privacy
 
-GapMap has no ads, no analytics and no tracking scripts. Your location stays on your device. See the in-app
+GapMap has no ads, no third-party analytics and no tracking scripts. The server only counts how often the app is opened, as daily totals without addresses or identifiers. Your location stays on your device. See the in-app
 "About and privacy" page (`/about`) for details.
 
 ## Credits

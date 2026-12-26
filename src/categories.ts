@@ -6,7 +6,9 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 const WHY: Record<Suggestion['source'], Key> = {
   item: 'cat.why.item',
   neighbors: 'cat.why.neighbors',
+  type: 'cat.why.type',
   place: 'cat.why.place',
+  year: 'cat.why.year',
 };
 
 export interface CategoryState {
@@ -24,7 +26,7 @@ export interface CategoryState {
  * Category picker. Suggestions come from Wikidata and nearby Commons photos; the search box finds any real
  * category. A file never goes up without a category unless the user explicitly opts for the maintenance template.
  */
-export function mountCategoryPicker(el: HTMLElement, it: Item, fixed: string[], onChange: () => void): () => CategoryState {
+export function mountCategoryPicker(el: HTMLElement, it: Item, fixed: string[], onChange: () => void, year?: number): () => CategoryState {
   el.innerHTML = `<div class="cats"><b>${t('cat.header')}</b>
     ${fixed.length ? `<div class="chips">${fixed.map(c => `<label class="chip locked"><input type="checkbox" checked disabled> ${esc(c)} <span class="why">${t('cat.campaign')}</span></label>`).join('')}</div>` : ''}
     <div id="cat-list" class="chips"><span class="hint">${t('cat.looking')}</span></div>
@@ -73,7 +75,7 @@ export function mountCategoryPicker(el: HTMLElement, it: Item, fixed: string[], 
     }
   };
 
-  suggestCategories(it).then(sugs => {
+  suggestCategories(it, { year }).then(sugs => {
     for (const s of sugs) { shown.set(s.name, s.source); if (s.preselect) chosen.add(s.name); }
     renderChips(); afterChange();
   }).catch(() => { list.innerHTML = `<span class="hint">${t('cat.fail')}</span>`; });

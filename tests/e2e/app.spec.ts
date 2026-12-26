@@ -548,7 +548,7 @@ test.describe('private maps (logged in)', () => {
   test('a logged in person sees every way to create a campaign', async ({ page }) => {
     await devLogin(page, 'e2e-creator');
     await page.goto('/campaigns');
-    await expect(page.locator('#lists a[href="/new"]')).toBeVisible();
+    await expect(page.locator('#cl-list > :first-child')).toHaveAttribute('href', '/new');   // the first entry of the list
     await page.locator('#menu').click();
     await expect(page.locator('#drawer a[href="/new"]')).toBeVisible();
     await page.locator('#drawer a[href="/new"]').click();
@@ -592,7 +592,7 @@ test.describe('private maps (logged in)', () => {
       await page.locator('#menu').click();
       await page.locator('#drawer a[href="/admin"]').click();
       await expect(page.locator('.adm-totals')).toContainText('accounts seen');
-      await expect(page.locator('.adm-spark')).toHaveCount(4);
+      await expect(page.locator('.adm-spark')).toHaveCount(5);
       await page.locator('.adm-tabs [data-tab=accounts]').click();
       await expect(page.locator('#adm-body')).toContainText('e2e-admin');
       await page.locator('.adm-tabs [data-tab=links]').click();
@@ -881,6 +881,19 @@ test.describe('campaign cover photos and the campaign welcome card', () => {
       await expect(page.locator('#intro')).toBeHidden();
       await expect(page.locator('#sheet')).toBeVisible();
       await expect(page.locator('#sh-label')).toHaveText(PLACES.Q101.name);
+    });
+
+    test('a campaign far from the visitor, picked from the list, shows its places', async ({ page }) => {
+      await page.goto('/');
+      await expect(page.locator('#filters [data-f=all] b')).toHaveText('5');       // the explore map has found the visitor by now
+      const far = placeItems().map(i => ({ ...i, lat: i.lat + 1, lon: i.lon + 1 }));
+      seedCampaign('.e2e/gapmap.db', 'faraway', 'organizer', { title: 'Far away hunt', sparql: 'SELECT ?item WHERE { ?item wdt:P31 wd:Q1 } LIMIT 50', props: ['P18'], start: { lat: CENTER.lat + 1, lon: CENTER.lon + 1, zoom: 14 } }, far);
+      await page.locator('#menu').click();
+      await page.locator('#drawer a[href="/campaigns"]').click();
+      await page.getByRole('link', { name: 'Far away hunt' }).click();
+      const centre = () => page.evaluate(() => window.__gapmap.map.getCenter());
+      await expect.poll(async () => (await centre()).lat).toBeCloseTo(CENTER.lat + 1, 1);
+      expect((await centre()).lng).toBeCloseTo(CENTER.lon + 1, 1);
     });
   });
 });

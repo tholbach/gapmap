@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoryWikitext, findRedundant, isNoise, checkCategories, type CatInfo } from '../../core/categories';
+import { categoryWikitext, findRedundant, isNoise, checkCategories, suggestCategories, type CatInfo } from '../../core/categories';
 
 const info = (name: string, parents: string[] = []): CatInfo => ({ name, exists: true, softRedirect: false, parents });
 
@@ -55,5 +55,83 @@ describe('checkCategories', () => {
   it('asks for nothing when there is nothing to ask', async () => {
     const fake = (async () => { throw new Error('should not be called'); }) as unknown as typeof fetch;
     expect(await checkCategories([], { fetch: fake })).toEqual([]);
+  });
+});
+
+describe('suggestCategories patterns', () => {
+  const st = (value: unknown, rank = 'normal') => ({ rank, mainsnak: { datavalue: { value } } });
+  const id = (q: string, rank?: string) => st({ id: q }, rank);
+
+  /** A church in a village, in a province, in a region. Only `existing` categories exist on Commons. */
+  const wiki = (church: string, existing: string[], itemClaims: object = {}, nearby: string[] = []) => (async (url: string) => {
+    const u = new URL(url);
+    const p = u.searchParams;
+    let body: any;
+    if (u.hostname === 'www.wikidata.org') {
+      const data: Record<string, any> = {
+        [church]: { P31: [id('Qclass')], P131: [id('Qold', 'deprecated'), id('Qvillage')], ...itemClaims },
+        Qclass: { P373: [st('Churches')] },
+        Qvillage: { P373: [st('Villa')], P131: [id('Qprov')] },
+        Qprov: { P373: [st('Province of X')], P131: [id('Qregion')] },
+        Qregion: { P373: [st('Region')] },
+      };
+      const ids = p.get('ids')!.split('|');
+      body = { entities: Object.fromEntries(ids.map(i => [i, { claims: data[i] ?? {} }])) };
+    } else if (p.get('list') === 'geosearch' || p.get('generator') === 'geosearch') {
+      // two photos at the spot sharing the `nearby` categories
+      const photo = (n: number) => ({ pageid: n, title: `File:${n}.jpg`, coordinates: [{ lat: 42, lon: -3 }], categories: nearby.map(c => ({ title: `Category:${c}` })), imageinfo: [{ url: 'u', thumburl: 't' }] });
+      body = { query: nearby.length ? { pages: { 1: photo(1), 2: photo(2) } } : {} };
+    } else {
+      const pages = (p.get('titles') ?? '').split('|').map((t, i) =>
+        existing.includes(t.replace('Category:', '')) ? { title: t } : { title: t, missing: '' });
+      body = { query: { pages: Object.fromEntries(pages.map((pg, i) => [String(i), pg])) } };
+    }
+    return { ok: true, json: async () => body };
+  }) as unknown as typeof fetch;
+
+  // The item lookup is memoised per id, so every case uses its own id for the church.
+  const run = async (qid: string, existing: string[], year?: number, extra: object = {}, nearby: string[] = []) => {
+    const fake = wiki(qid, existing, extra, nearby);
+    return (await suggestCategories({ qid, lat: 42 + Number(qid.slice(1)) / 100, lon: -3 }, { fetch: fake, year })).map(s => [s.source, s.name, s.preselect]);
+  };
+
+  it('takes the most specific existing level for the type and for the year', async () => {
+    expect(await run('Q1', ['Churches in the Province of X', 'Churches in Region', '2026 in Villa', '2026 in Region'], 2026)).toEqual([
+      ['type', 'Churches in the Province of X', true],
+      ['year', '2026 in Villa', false],
+    ]);
+  });
+
+  it('offers no type pattern when the item has its own category, but still the year', async () => {
+    expect(await run('Q2', ['Church of Y', 'Churches in Villa', '2026 in Villa'], 2026, { P373: [st('Church of Y')] })).toEqual([
+      ['item', 'Church of Y', true],
+      ['year', '2026 in Villa', false],
+    ]);
+  });
+
+  it('preselects the type pattern rather than a category of nearby photos', async () => {
+    expect(await run('Q4', ['Views from the castle', 'Churches in Villa'], undefined, {}, ['Views from the castle'])).toEqual([
+      ['neighbors', 'Views from the castle', false],
+      ['type', 'Churches in Villa', true],
+    ]);
+  });
+
+  it('preselects the nearby category when there is no pattern', async () => {
+    expect(await run('Q5', ['Views from the castle'], undefined, {}, ['Views from the castle'])).toEqual([['neighbors', 'Views from the castle', true]]);
+  });
+
+  it('knows the spelling "the province of" and prefers it to the level above', async () => {
+    expect(await run('Q6', ['Churches in the province of X', 'Churches in Region', '2026 in the province of X', '2026 in Region'], 2026)).toEqual([
+      ['type', 'Churches in the province of X', true],
+      ['year', '2026 in the province of X', false],
+    ]);
+  });
+
+  it('finds type categories that are named with "of"', async () => {
+    expect(await run('Q7', ['Churches of the province of X'])).toEqual([['type', 'Churches of the province of X', true]]);
+  });
+
+  it('offers no year without a date in the photo', async () => {
+    expect(await run('Q3', ['Churches in Villa', '2026 in Villa'])).toEqual([['type', 'Churches in Villa', true]]);
   });
 });

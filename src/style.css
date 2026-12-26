@@ -413,6 +413,22 @@ body:has(#search-panel:not([hidden])) #filters, body:has(#search-panel:not([hidd
 .btn .spin { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- upload progress ---------- */
+.up { margin: 12px 0; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); box-shadow: var(--shadow-1); }
+.up-steps { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.up-steps li { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
+.up-steps li.now { color: var(--fg); font-weight: 700; }
+.up-mark { flex: none; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--brand-soft); text-align: center; font-size: 12px; font-weight: 800; line-height: 18px; }
+.up-steps li.now .up-mark { border-top-color: var(--accent); animation: spin .9s linear infinite; }
+.up-steps li.done .up-mark { border: 0; background: var(--brand-grad); color: #fff; }
+.up-steps li.done .up-mark::before { content: '✓'; }
+.up-pct { margin-left: auto; font-variant-numeric: tabular-nums; }
+.up-bar { height: 8px; border-radius: 4px; background: var(--brand-soft); overflow: hidden; }
+.up-bar i { display: block; height: 100%; border-radius: 4px; background: var(--brand-grad); transition: width .2s linear; }
+.up-bar.busy i { width: 35%; transition: none; animation: ld-slide 1.4s ease-in-out infinite; }
+.up p { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .up-steps li.now .up-mark, .up-bar.busy i { animation-duration: 3s; } }
 @media (min-width: 800px) { #search-panel { right: auto; width: 420px; } }
 
 /* small helpers (instead of inline style attributes, which the Content Security Policy does not allow) */
@@ -548,3 +564,7 @@ body:has(#sheet:not([hidden])) #intro, body:has(#list:not([hidden])) #intro, bod
 .adm table { border-collapse: collapse; width: 100%; font-size: .88rem; }
 .adm th, .adm td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .adm td a { overflow-wrap: anywhere; }
+
+.newcard { display: flex; align-items: center; justify-content: center; min-height: 72px; padding: 16px; border: 2px dashed currentColor; border-radius: 16px; font-weight: 700; color: inherit; text-decoration: none; opacity: .75; }
+.newcard:hover, .newcard:focus-visible { opacity: 1; }
+.loginrow { margin-top: 16px; }

@@ -21,7 +21,8 @@ sqlite.exec(`CREATE TABLE IF NOT EXISTS links (
 );
 CREATE INDEX IF NOT EXISTS links_at ON links (at);
 CREATE TABLE IF NOT EXISTS activity (day TEXT NOT NULL, user TEXT NOT NULL, PRIMARY KEY (day, user));
-CREATE TABLE IF NOT EXISTS campaign_views (day TEXT NOT NULL, slug TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, slug));`);
+CREATE TABLE IF NOT EXISTS campaign_views (day TEXT NOT NULL, slug TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, slug));
+CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, page TEXT NOT NULL, phone INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, page, phone));`);
 
 const dayOf = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 
@@ -43,6 +44,20 @@ export function countView(slug: string) {
   sqlite.prepare('INSERT INTO campaign_views (day, slug, n) VALUES (?, ?, 1) ON CONFLICT (day, slug) DO UPDATE SET n = n + 1').run(dayOf(), slug);
 }
 
+const PAGES = new Set(['map', 'campaign', 'campaigns', 'maps', 'private', 'editor', 'about']);
+
+/**
+ * The app was opened. Only a daily total per kind of page and phone or computer is kept: no address, cookie or account,
+ * so visitors cannot be told apart. Unknown page names and self-declared robots are not counted.
+ */
+export function countVisit(page: string | undefined, userAgent: string | undefined) {
+  const ua = userAgent ?? '';
+  if (!page || !PAGES.has(page) || /bot|crawl|spider|preview/i.test(ua)) return;
+  sqlite.prepare('INSERT INTO visits (day, page, phone, n) VALUES (?, ?, ?, 1) ON CONFLICT (day, page, phone) DO UPDATE SET n = n + 1')
+    .run(dayOf(), page, /Mobi|Android/i.test(ua) ? 1 : 0);
+  sqlite.prepare('DELETE FROM visits WHERE day < ?').run(dayOf(Date.now() - KEEP_DAYS * DAY));
+}
+
 /** A photo was set (or linked from Commons) as an item's image. */
 export function recordLink(user: string, qid: string, filename: string, existing: boolean) {
   sqlite.prepare('INSERT INTO links (user, at, qid, filename, existing) VALUES (?, ?, ?, ?, ?)').run(normUser(user), Date.now(), qid, filename, existing ? 1 : 0);
@@ -58,12 +73,13 @@ function summary(days: number) {
   const byDay = (sql: string) => new Map(all<{ d: string; n: number }>(sql, from).map(r => [r.d, r.n]));
   const active = new Map(all<{ d: string; n: number }>('SELECT day AS d, COUNT(*) AS n FROM activity WHERE day >= ? GROUP BY day', fromDay).map(r => [r.d, r.n]));
   const views = new Map(all<{ d: string; n: number }>('SELECT day AS d, SUM(n) AS n FROM campaign_views WHERE day >= ? GROUP BY day', fromDay).map(r => [r.d, r.n]));
+  const visits = new Map(all<{ d: string; n: number }>('SELECT day AS d, SUM(n) AS n FROM visits WHERE day >= ? GROUP BY day', fromDay).map(r => [r.d, r.n]));
   const uploads = byDay(`SELECT date(at / 1000, 'unixepoch') AS d, COUNT(*) AS n FROM uploads WHERE at >= ? GROUP BY d`);
   const links = byDay(`SELECT date(at / 1000, 'unixepoch') AS d, COUNT(*) AS n FROM links WHERE at >= ? GROUP BY d`);
   const list = [];
   for (let i = 0; i < days; i++) {
     const d = dayOf(from + i * DAY);
-    list.push({ day: d, active: active.get(d) ?? 0, views: views.get(d) ?? 0, uploads: uploads.get(d) ?? 0, links: links.get(d) ?? 0 });
+    list.push({ day: d, visits: visits.get(d) ?? 0, active: active.get(d) ?? 0, views: views.get(d) ?? 0, uploads: uploads.get(d) ?? 0, links: links.get(d) ?? 0 });
   }
   return list;
 }
@@ -84,8 +100,10 @@ adminApp.get('/summary', c => {
   const days = summary(Math.min(90, Math.max(1, Number(c.req.query('days')) || 30)));
   const total = (sql: string) => one<{ n: number }>(sql).n;
   let dbBytes = 0; try { dbBytes = statSync(DB_PATH).size; } catch { /* in memory */ }
+  const pages = all('SELECT page, SUM(n) AS n, SUM(n * phone) AS phones FROM visits WHERE day >= ? GROUP BY page ORDER BY n DESC', days[0].day);
   return c.json({
     days,
+    pages,
     totals: {
       accounts: total('SELECT COUNT(DISTINCT user) AS n FROM activity'),
       campaigns: total('SELECT COUNT(*) AS n FROM campaigns'),

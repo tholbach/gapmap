@@ -14,7 +14,10 @@ async function j<T>(r: Response): Promise<T> {
   if (!r.ok) throw new ApiError((body as any).error ?? `HTTP ${r.status}`, r.status, body as any);
   return body as T;
 }
-export const me = () => fetch('/api/me').then(r => j<{ user: string | null; admin?: boolean; devLogin: boolean; canUpload: boolean; uploadTarget: 'test' | 'prod' }>(r));
+/** The kind of page the app was opened on, for the server's daily visit totals (no address, no slug). */
+const pageKind = (path: string) => /^\/(new|.+\/edit)\/?$/.test(path) ? 'editor' : /^\/(about|campaigns|maps|admin)\/?$/.exec(path)?.[1]
+  ?? (path.startsWith('/m/') ? 'private' : /^\/(c|of|in)\//.test(path) ? 'campaign' : 'map');
+export const me = () => fetch('/api/me', { headers: { 'X-Page': pageKind(location.pathname) } }).then(r => j<{ user: string | null; admin?: boolean; devLogin: boolean; canUpload: boolean; uploadTarget: 'test' | 'prod' }>(r));
 export const logout = () => fetch('/api/auth/logout', { method: 'POST' }).then(r => j(r));
 export const listCampaigns = () => fetch('/api/campaigns').then(r => j<Pick<Campaign, 'slug' | 'prefix' | 'title' | 'owner' | 'description' | 'cover'>[]>(r));
 export const listMyCampaigns = () => fetch('/api/my-campaigns').then(r => j<MapRef[]>(r));
@@ -56,10 +59,28 @@ export async function linkExistingImage(qid: string, filename: string): Promise<
   return j<{ status: 'set' | 'has' }>(await fetch('/api/item-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qid, filename, existing: true }) }));
 }
 export interface UploadResult { filename: string; url: string }
-/** Send one cleaned photo and its details. The custom header is what tells the server this is our own page asking. */
-export async function uploadPhoto(file: Blob, meta: object): Promise<UploadResult> {
+/**
+ * Where an upload stands. Only the way from this device to our server can be measured (`sent` is 0 to 1). What the
+ * server then does with Commons and Wikidata reports nothing in between.
+ */
+export type UploadProgress = { step: 'send'; sent: number } | { step: 'commons' } | { step: 'wikidata' };
+/**
+ * Send one cleaned photo and its details. The custom header is what tells the server this is our own page asking.
+ * XMLHttpRequest rather than fetch, because only it can tell how much has been sent.
+ */
+export function uploadPhoto(file: Blob, meta: object, onProgress?: (p: UploadProgress) => void): Promise<UploadResult> {
   const form = new FormData();
   form.set('file', file, 'photo.jpg');
   form.set('meta', JSON.stringify(meta));
-  return j<UploadResult>(await fetch('/api/upload', { method: 'POST', headers: { 'X-GapMap-Upload': '1' }, body: form }));
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/upload');
+    x.setRequestHeader('X-GapMap-Upload', '1');
+    x.upload.onprogress = e => { if (e.lengthComputable) onProgress?.({ step: 'send', sent: e.loaded / e.total }); };
+    x.upload.onload = () => onProgress?.({ step: 'commons' });
+    x.onload = () => resolve(j<UploadResult>(new Response(x.responseText, { status: x.status })));
+    x.onerror = x.onabort = () => reject(new TypeError('Failed to fetch'));       // the same error fetch gives without a connection
+    onProgress?.({ step: 'send', sent: 0 });
+    x.send(form);
+  });
 }

@@ -8,7 +8,8 @@ import { LICENCES, fileName } from '../core/upload';
 import { creditHtml } from './credit';
 import type { Item } from '../core/types';
 import { t, tn, errText, type Key } from '../core/i18n';
-import { linkExistingImage } from './api';
+import { linkExistingImage, type UploadProgress } from './api';
+import { uploadProgress } from './progress';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const WARN_M = 150;
@@ -114,7 +115,7 @@ export interface FlowOptions {
   onUploaded?: (o: UploadOutcome) => void;
 }
 
-export function mountPhotoFlow(el: HTMLElement, it: Item, onDraft?: (d: PhotoDraft) => Promise<UploadOutcome | void> | void, fixedCategories: string[] = [], opts: FlowOptions = {}) {
+export function mountPhotoFlow(el: HTMLElement, it: Item, onDraft?: (d: PhotoDraft, progress: (p: UploadProgress) => void) => Promise<UploadOutcome | void> | void, fixedCategories: string[] = [], opts: FlowOptions = {}) {
   el.innerHTML = `<div class="photo-actions"><button class="btn big" id="ph-cam" type="button">${t('photo.take')}</button>
     <button class="btn big gal" id="ph-gal" type="button">🖼 <span class="touch-only">${t('photo.gallery')}</span><span class="mouse-only">${t('photo.choose')}</span></button></div>
     <input type="file" id="ph-file-cam" accept="image/*" capture="environment" hidden>
@@ -190,11 +191,12 @@ export function mountPhotoFlow(el: HTMLElement, it: Item, onDraft?: (d: PhotoDra
       ${onDraft ? `<label class="check"><input type="checkbox" id="ph-wd" checked> ${t('upload.setImage')}</label>` : ''}
       <button class="btn" id="ph-go" type="button" disabled>${t('photo.upload')}</button>
       <button class="btn alt" id="ph-retake" type="button">${t(fromCamera ? 'photo.retake' : 'photo.another')}</button>
+      <div id="ph-progress"></div>
       <div class="warn" id="ph-err" role="alert"></div>
       ${onDraft ? '' : `<div class="hint">${t('photo.notConnected')}</div>`}`;
     const go = form.querySelector<HTMLButtonElement>('#ph-go')!;
     const own = form.querySelector<HTMLInputElement>('#ph-own')!;
-    const picker = mountCategoryPicker(form.querySelector<HTMLElement>('#ph-cats')!, it, fixedCategories, () => refresh());
+    const picker = mountCategoryPicker(form.querySelector<HTMLElement>('#ph-cats')!, it, fixedCategories, () => refresh(), taken ? Number(taken.slice(0, 4)) || undefined : undefined);
     const descs = mountDescriptions(form.querySelector<HTMLElement>('#ph-descs')!, it.label, () => refresh());
     const refresh = () => { go.disabled = !(own.checked && picker().valid && descs.valid() && onDraft); };
     own.onchange = refresh;
@@ -206,6 +208,11 @@ export function mountPhotoFlow(el: HTMLElement, it: Item, onDraft?: (d: PhotoDra
       const label = go.textContent;
       err.textContent = '';
       go.disabled = true; go.textContent = t('upload.sending');          // one click, one upload
+      const setImage = !!form.querySelector<HTMLInputElement>('#ph-wd')?.checked;
+      // While it runs, nothing may swap the photo under its feet: not the retake button, not the two buttons on top.
+      const others = el.querySelectorAll<HTMLButtonElement>('#ph-cam, #ph-gal, #ph-retake');
+      others.forEach(b => { b.disabled = true; });
+      const progress = uploadProgress(form.querySelector<HTMLElement>('#ph-progress')!, setImage);
       try {
         const clean = await sanitizePhoto(file, { orientation, takenAt: taken, location: withLoc ? loc : null, camera });
         const outcome = await onDraft({
@@ -216,8 +223,9 @@ export function mountPhotoFlow(el: HTMLElement, it: Item, onDraft?: (d: PhotoDra
           lat: withLoc ? loc!.lat : null, lon: withLoc ? loc!.lon : null,
           takenAt: taken ? wallDate(taken) : null, locSource: withLoc ? locSource : null, locationInFile: withLoc,
           categories: [...fixedCategories, ...picker().chosen], uncategorized: picker().unknown,
-          setImage: !!form.querySelector<HTMLInputElement>('#ph-wd')?.checked,
-        });
+          setImage,
+        }, progress.update);
+        progress.end(); others.forEach(b => { b.disabled = false; });
         if (outcome) {
           form.innerHTML = `<div class="done-card"><div class="done-title">✅ ${t('upload.done')}</div>${outcome.note ? `<p class="done-note">${esc(outcome.note)}</p>` : ''}
             <a class="btn" href="${esc(outcome.url)}" target="_blank" rel="noopener">${t('upload.view')}</a></div>`;
@@ -228,6 +236,7 @@ export function mountPhotoFlow(el: HTMLElement, it: Item, onDraft?: (d: PhotoDra
       } catch (e) {
         err.textContent = errText(e);
       }
+      progress.end(); others.forEach(b => { b.disabled = false; });
       go.textContent = label; refresh();
     };
   };

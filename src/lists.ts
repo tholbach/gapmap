@@ -45,24 +45,25 @@ export async function openCampaigns(user: string | null, devLogin = false) {
       </div>
       <div class="cbody"><b>${esc(c.title)}</b>${c.description ? `<span class="desc">${esc(c.description)}</span>` : ''}
         <span class="by">${t('campaigns.by', { user: esc(c.owner ?? '') })}</span></div></article>`;
+  // The first entry of the list; without a login it leads there first.
+  const newCard = `<a class="newcard" ${user ? 'href="/new" data-nav' : 'href="/api/auth/login"'}>${t('drawer.new')}</a>`;
   e.querySelector('.ed-wrap')!.innerHTML = `<h2>${t('campaigns.title')}</h2><p class="lead">${t('campaigns.lead')}</p>
-    ${user ? `<a class="btn" href="/new" data-nav>${t('drawer.new')}</a>`
-      : `<div class="hint">${t('campaigns.loginToCreate')}</div><a class="btn alt" href="/api/auth/login">${t('drawer.login')}</a>${devLogin ? ` <a class="btn alt" href="/api/auth/dev-login">${t('drawer.devLogin')}</a>` : ''}`}
+    ${user ? '' : `<div class="hint">${t('campaigns.loginToCreate')}</div><div class="loginrow"><a class="btn alt" href="/api/auth/login">${t('drawer.login')}</a>${devLogin ? ` <a class="btn alt" href="/api/auth/dev-login">${t('drawer.devLogin')}</a>` : ''}</div>`}
     ${list.length > 6 ? `<input type="text" id="cl-q" class="listsearch" placeholder="${esc(t('campaigns.search'))}" autocomplete="off">` : ''}
-    <div id="cl-list" class="cards">${list.map(card).join('') || `<div class="hint">${t('campaigns.none')}</div>`}</div><div class="spacer"></div>`;
+    <div id="cl-list" class="cards">${newCard}${list.map(card).join('') || `<div class="hint">${t('campaigns.none')}</div>`}</div><div class="spacer"></div>`;
   paintAvatars(e); void showCredits(e);
   const q = e.querySelector<HTMLInputElement>('#cl-q');
   q?.addEventListener('input', () => {
     const term = q.value.trim().toLowerCase();
     const hit = list.filter(c => !term || `${c.title} ${c.description} ${c.owner}`.toLowerCase().includes(term));
-    e.querySelector('#cl-list')!.innerHTML = hit.map(card).join('') || `<div class="hint">${t('campaigns.nomatch')}</div>`;
+    e.querySelector('#cl-list')!.innerHTML = newCard + (hit.map(card).join('') || `<div class="hint">${t('campaigns.nomatch')}</div>`);
     paintAvatars(e); void showCredits(e);
   });
 }
 
 /** The user's private maps (with a "new map" field) and the campaigns they created. */
 export async function openMaps(user: string | null, createMap: (title: string) => Promise<void>) {
-  if (!user) { shell(t('maps.title'), t('maps.loginNeeded'), `<a class="btn" href="/api/auth/login">${t('drawer.login')}</a>`); return; }
+  if (!user) { shell(t('maps.title'), t('maps.loginNeeded'), `<div class="loginrow"><a class="btn" href="/api/auth/login">${t('drawer.login')}</a></div>`); return; }
   const e = shell(t('maps.title'), t('maps.lead'), '<div class="hint">…</div>');
   let maps: api.MapRef[] = [], mine: api.MapRef[] = [];
   try { [maps, mine] = await Promise.all([api.listMyMaps(), api.listMyCampaigns()]); } catch (err) { e.querySelector('.hint')!.textContent = errText(err); return; }
