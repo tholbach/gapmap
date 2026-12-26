@@ -52,7 +52,9 @@ test.describe('security headers and policy', () => {
     const api = await page.request.get('/api/me');
     expect(api.headers()['cache-control']).toBe('no-store');
     expect(api.headers()['cross-origin-resource-policy']).toBe('same-origin');
-    expect(await page.request.get('/c/anything').then(r => r.status())).toBe(200);     // single-page fallback still works
+    const unknown = await page.request.get('/c/anything');                        // nothing there: "not found", but still the app
+    expect(unknown.status()).toBe(404);
+    expect(await unknown.text()).toContain('id="map"');
   });
 
   test('the policy is enforced: inline code, string-to-code and foreign servers are blocked', async ({ page }) => {
@@ -254,7 +256,15 @@ test.describe('link previews', () => {
     expect(evil).not.toMatch(/content="[^"]*"\s+onerror=/);
     expect(evil).toContain('&lt;img src=x onerror=');                               // present, but as harmless text
     // another page and an unknown campaign stay plain
-    expect(await (await page.request.get('/c/does-not-exist')).text()).not.toContain('og:title');
+    const missing = await page.request.get('/c/does-not-exist');
+    expect(missing.status()).toBe(404);
+    expect(await missing.text()).not.toContain('og:title');
+    // the home page is rendered too (not handed out as a plain file), and search engines get a map of the site
+    expect(await (await page.request.get('/')).text()).toContain('<link rel="canonical"');
+    expect((await page.request.get('/robots.txt')).headers()['content-type']).toContain('text/plain');
+    const sitemap = await (await page.request.get('/sitemap.xml')).text();
+    expect(sitemap).toContain('/c/nice-campaign</loc>');
+    expect((await page.request.get('/assets/nope.js')).status()).toBe(404);
   });
 });
 
@@ -270,7 +280,7 @@ test.describe('campaign addresses on the server', () => {
     const ok = await page.request.get('/of/monuments-in-castile', { maxRedirects: 0 });
     expect(ok.status()).toBe(200);
     expect(await ok.text()).toMatch(/og:url" content="http:\/\/localhost:\d+\/of\/monuments-in-castile"/);
-    expect((await page.request.get('/in/does-not-exist', { maxRedirects: 0 })).status()).toBe(200);     // unknown names fall through to the app, which says so
+    expect((await page.request.get('/in/does-not-exist', { maxRedirects: 0 })).status()).toBe(404);     // the app is still served and says so
   });
 });
 

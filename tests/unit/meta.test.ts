@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { injectShareMeta } from '../../server/meta';
+import { injectShareMeta, renderPage, robotsTxt, sitemapXml } from '../../server/meta';
 
 const PAGE = '<!doctype html><html><head><title>GapMap</title></head><body></body></html>';
 const base = 'https://gapmap.example.org';
@@ -42,7 +42,7 @@ describe('link previews for campaigns', () => {
     expect(html).not.toMatch(/<img src=x>/);
     expect(html).not.toMatch(/content="[^"]*"[^>]*onload=/);
     expect(html).toContain('&quot;&gt;&lt;script&gt;');
-    expect((html.match(/<meta /g) ?? []).length).toBe(10);                       // still exactly the tags we meant to add
+    expect((html.match(/<meta /g) ?? []).length).toBe(11);                       // still exactly the tags we meant to add
   });
 
   it('never exposes a private map and leaves other pages alone', () => {
@@ -55,5 +55,54 @@ describe('link previews for campaigns', () => {
     const d = /og:description" content="([^"]*)"/.exec(html)![1];
     expect(d.length).toBeLessThanOrEqual(200);
     expect(d.endsWith('…')).toBe(true);
+  });
+});
+
+describe('the head of every page', () => {
+  const find = (slug: string) => ({
+    cemeteries: camp,
+    'by-link': { ...camp, slug: 'by-link', visibility: 'unlisted' as const },
+    secret: { ...camp, slug: 'secret', title: 'My secret tour', visibility: 'private' as const },
+  } as Record<string, any>)[slug] ?? null;
+  const at = (path: string) => renderPage(PAGE, base, path, find);
+
+  it('gives home, the campaign list and About their own title, description and canonical address', () => {
+    for (const path of ['/', '/campaigns', '/about']) {
+      const r = at(path);
+      expect(r.status).toBe(200);
+      expect(r.html).toContain(`<link rel="canonical" href="${base}${path}">`);
+      expect(r.html).toContain('<meta name="description"');
+      expect(r.html).toContain('og:title');
+      expect(r.html).not.toContain('noindex');
+      expect(r.html).not.toContain('<title>GapMap</title>');
+    }
+    expect(at('/about/').html).toContain(`href="${base}/about">`);
+  });
+
+  it('names one canonical address for a campaign', () => {
+    expect(at('/c/cemeteries').html).toContain(`<link rel="canonical" href="${base}/c/cemeteries">`);
+  });
+
+  it('keeps personal pages and private maps out of search engines, without naming them', () => {
+    for (const path of ['/maps', '/admin', '/new', '/m/secret', '/c/cemeteries/edit', '/c/by-link']) {
+      expect(at(path).status, path).toBe(200);
+      expect(at(path).html, path).toContain('noindex');
+    }
+    expect(at('/m/secret').html).not.toContain('secret tour');
+  });
+
+  it('answers "not found" for unknown pages and campaigns, and for a private map under a campaign address', () => {
+    for (const path of ['/nothing', '/c/does-not-exist', '/c/secret', '/constructor']) {
+      const r = at(path);
+      expect(r.status, path).toBe(404);
+      expect(r.html, path).toContain('noindex');
+      expect(r.html, path).not.toContain('secret tour');
+    }
+  });
+
+  it('lists the public pages and campaigns in the sitemap, and robots.txt points to it', () => {
+    const xml = sitemapXml(base, ['/of/cemeteries']);
+    for (const p of ['/', '/campaigns', '/about', '/of/cemeteries']) expect(xml).toContain(`<loc>${base}${p}</loc>`);
+    expect(robotsTxt(base)).toContain(`Sitemap: ${base}/sitemap.xml`);
   });
 });
