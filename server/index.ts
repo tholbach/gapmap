@@ -4,30 +4,19 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { readFileSync, existsSync } from 'node:fs';
 import { app } from './app';
 import { BASE_URL } from './auth';
-import { getCampaign } from './db';
 import { checkTokenKey } from './tokens';
-import { injectShareMeta } from './meta';
-import { CAMPAIGN_RE, campaignPath } from '../core/links';
+import { mountPages } from './pages';
 
 // Production: serve the built frontend, with SPA fallback (for /c/<slug>, /of/<slug>, /in/<slug>). (GAPMAP_DIST: the end-to-end tests serve their own build.)
 const DIST = process.env.GAPMAP_DIST ?? 'dist';
 if (existsSync(DIST)) {
   // Built files have a hash in their name, so browsers and CDNs may keep them forever. The page itself is always rechecked.
-  app.use('/*', serveStatic({
+  const files = serveStatic({
     root: `./${DIST}`,
     precompressed: true,                       // dist/*.br and *.gz were made at build time (scripts/precompress.mjs)
     onFound: (path, c) => { c.header('Cache-Control', path.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'); },
-  }));
-  const page = readFileSync(`${DIST}/index.html`, 'utf8');
-  app.get('*', c => {
-    // A campaign link gets its own title, description and cover photo in the HTML (for link previews).
-    const url = new URL(c.req.url);
-    const m = CAMPAIGN_RE.exec(url.pathname);
-    const camp = m && /^[A-Za-z0-9_-]{3,40}$/.test(m[2]) ? getCampaign(m[2]) : null;
-    // Every campaign opens under any of the three words, but has one address: the others lead there.
-    if (camp && camp.visibility !== 'private' && url.pathname.replace(/\/$/, '') !== campaignPath(camp)) return c.redirect(campaignPath(camp) + url.search, 301);
-    return c.html(camp ? injectShareMeta(page, BASE_URL, camp) : page, 200, { 'Cache-Control': 'no-cache' });
   });
+  mountPages(app, readFileSync(`${DIST}/index.html`, 'utf8'), BASE_URL, files);
 }
 
 const port = Number(process.env.PORT ?? 8787);

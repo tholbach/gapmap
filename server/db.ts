@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Campaign } from '../core/types';
+import { campaignPath } from '../core/links';
 
 /** Where the SQLite file lives. Tests point this at a temporary file. */
 export const DB_PATH = process.env.GAPMAP_DB || 'data/gapmap.db';
@@ -30,6 +31,14 @@ export function listCampaigns(): Pick<Campaign, 'slug' | 'prefix' | 'title' | 'o
     .filter(r => !r.json.visibility || r.json.visibility === 'public')
     .slice(0, 200)
     .map(r => ({ slug: r.slug, owner: r.owner, title: r.json.title, ...(r.json.prefix ? { prefix: r.json.prefix } : {}), description: String(r.json.description ?? '').slice(0, 160), ...(r.json.cover ? { cover: String(r.json.cover) } : {}) }));
+}
+
+/** Addresses of every listed public campaign, for the sitemap. */
+export function listPublicPaths(): string[] {
+  return (db.prepare('SELECT slug, json FROM campaigns ORDER BY created DESC LIMIT 5000').all() as any[])
+    .map(r => ({ slug: r.slug as string, json: JSON.parse(r.json) }))
+    .filter(r => !r.json.visibility || r.json.visibility === 'public')
+    .map(r => campaignPath({ slug: r.slug, prefix: r.json.prefix }));
 }
 
 /** Campaigns created by this user (listed or only by link; their private maps are separate). */
