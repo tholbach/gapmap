@@ -60,7 +60,7 @@ app.get('/api/auth/dev-login', devLogin);
 app.get('/api/me', async c => {
   const user = currentUser(c);
   if (user) touchActivity(user);
-  countVisit(c.req.header('x-page'), c.req.header('user-agent'));    // the app sends x-page once, when it starts
+  countVisit(c.req.header('x-page'), c.req.header('user-agent'), c.req.header('x-ref'));    // the app sends x-page once, when it starts
   // canUpload: may this person upload photos right now? uploadTarget: where they would go ("test" = Test Commons).
   return c.json({ user, ...(isAdmin(user) ? { admin: true } : {}), devLogin: devLoginEnabled(c), canUpload: await canUpload(user), uploadTarget: WIKI_TARGET });
 });
