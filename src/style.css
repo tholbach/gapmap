@@ -373,7 +373,6 @@ dialog.confirm .btn { margin: 0; }
   #sheet .hero img { max-height: 300px; }
   #welcome { left: 442px; right: auto; top: calc(env(safe-area-inset-top) + 66px); margin: 0; }
   body:has(#sheet:not([hidden])) #actions, body:has(#list:not([hidden])) #actions { display: none; }
-  #actions { left: 430px; }
 }
 
 /* ---------- motion ---------- */
@@ -578,3 +577,40 @@ body:has(#sheet:not([hidden])) #intro, body:has(#list:not([hidden])) #intro, bod
 #places ul { padding-left: 18px; }
 #places a { color: var(--accent); }
 body:has(#sheet:not([hidden])) #places, body:has(#list:not([hidden])) #places, body:has(#drawer:not([hidden])) #places, body:has(#intro:not([hidden])) #places, body:has(#welcome:not([hidden])) #places { display: none; }
+
+/* ---------- the guided tour: the screen dims, one control stays lit ---------- */
+#welcome .btn + .btn { margin-top: 8px; }
+#tour { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: var(--fg); overflow: hidden; }
+#tour::backdrop { background: transparent; }
+#tour.plain { background: rgba(8, 20, 16, .66); }
+.tour-spot { position: fixed; border-radius: 22px; box-shadow: 0 0 0 3px #fff, 0 0 0 200vmax rgba(8, 20, 16, .66); pointer-events: none; transition: all .3s var(--ease); }
+.tour-card { position: fixed; left: 12px; right: 12px; max-width: 420px; max-height: calc(100dvh - 24px); margin: 0 auto; overflow: auto; padding: 18px; border-radius: 24px; background: var(--surface); box-shadow: var(--shadow-3); }
+#tour.plain .tour-card { top: 50%; transform: translateY(-50%); }
+.tour-card h2 { margin: 0 0 6px; font-size: 20px; font-weight: 800; }
+.tour-card p { margin: 0 0 14px; }
+.tour-photo { margin: -4px -4px 12px; }
+.tour-photo img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 16px; background: var(--surface-2); }
+.tour-photo figcaption { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.tour-nav { display: flex; align-items: center; gap: 8px; }
+.tour-nav .btn { margin: 0; width: auto; }
+.tour-count { margin-left: auto; font-size: 13px; color: var(--muted); }
+.tour-skip { display: block; margin: 10px auto 0; }
+
+#list .nm .nl { display: block; overflow: hidden; text-overflow: ellipsis; }
+.tp { color: var(--muted); font-size: 12px; font-weight: 500; }
+#list .tp { display: block; }
+.tour-link { display: block; width: 100%; margin: 0 0 12px; text-align: center; }
+
+#tour-hint { position: fixed; z-index: 4; left: 50%; transform: translateX(-50%); bottom: calc(112px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; white-space: nowrap; padding: 13px 24px; border: 3px solid #fff; border-radius: 999px; background: var(--brand-grad); color: #fff; font: inherit; font-weight: 800; font-size: 17px; box-shadow: var(--shadow-3); animation: hint-in .6s var(--spring) both, hint-ring 2s ease-out .6s infinite; }
+#tour-hint i { font-style: normal; font-size: 24px; line-height: 1; animation: hint-needle 2.4s ease-in-out infinite; }
+@keyframes hint-in { from { opacity: 0; transform: translateX(-50%) translateY(24px) scale(.8); } to { opacity: 1; transform: translateX(-50%); } }
+@keyframes hint-ring { from { box-shadow: 0 0 0 0 rgba(18, 184, 134, .7), var(--shadow-3); } 70%, to { box-shadow: 0 0 0 18px rgba(18, 184, 134, 0), var(--shadow-3); } }
+@keyframes hint-needle { 0%, 60%, 100% { transform: rotate(0); } 70% { transform: rotate(-25deg) scale(1.2); } 85% { transform: rotate(20deg) scale(1.2); } }
+@media (min-width: 800px) { #tour-hint { padding: 18px 34px; font-size: 21px; gap: 14px; bottom: calc(120px + env(safe-area-inset-bottom)); } #tour-hint i { font-size: 32px; } }
+@media (prefers-reduced-motion: reduce) { #tour-hint, #tour-hint i { animation: none; } }
+body:has(#sheet:not([hidden])) #tour-hint, body:has(#list:not([hidden])) #tour-hint, body:has(#drawer:not([hidden])) #tour-hint, body:has(#welcome:not([hidden])) #tour-hint, body:has(#intro:not([hidden])) #tour-hint,
+body:has(#search-panel:not([hidden])) #tour-hint, body:has(#lists:not([hidden])) #tour-hint, body:has(#about:not([hidden])) #tour-hint, body:has(#editor:not([hidden])) #tour-hint { display: none; }
+
+/* the owner's tools on their own campaign cards, above the link that covers the card */
+#lists .campcard .owner-tools { position: absolute; z-index: 3; top: 10px; right: 10px; display: flex; gap: 8px; }
+#lists .campcard .owner-tools > * { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--surface); color: var(--fg); font-size: 18px; text-decoration: none; box-shadow: var(--shadow-2); cursor: pointer; }

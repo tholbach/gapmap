@@ -450,6 +450,68 @@ test.describe('the explore map', () => {
   });
 });
 
+test.describe('owning a campaign', () => {
+  test('the list shows edit and delete on your own campaigns only, and deleting asks first', async ({ page }, info) => {
+    await mockWorld(page);
+    const mine = `mine-${info.project.name}`;
+    await page.route('**/api/me', r => r.fulfill({ json: { user: 'Tester', devLogin: false, canUpload: false, uploadTarget: 'test' } }));
+    await page.route('**/api/campaigns', r => r.fulfill({ json: [{ slug: mine, title: 'My mills', description: '', owner: 'Tester' }, { slug: 'theirs', title: 'Their mills', description: '', owner: 'Someone' }] }));
+    const deleted: string[] = [];
+    await page.route(`**/api/campaigns/${mine}`, r => { deleted.push(r.request().method()); return r.fulfill({ json: { ok: true } }); });
+    await page.goto('/campaigns');
+    await expect(page.locator('#lists .owner-tools')).toHaveCount(1);
+    await expect(page.locator('#lists .owner-tools a')).toHaveAttribute('href', `/c/${mine}/edit`);
+    await page.locator('#lists .owner-tools .del').click();
+    await page.locator('dialog.confirm .btn.alt').click();                   // cancel
+    expect(deleted).toEqual([]);
+    await page.locator('#lists .owner-tools .del').click();
+    await page.locator('dialog.confirm .btn.danger').click();
+    await expect(page.locator('#lists .campcard')).toHaveCount(1);
+    expect(deleted).toEqual(['DELETE']);
+  });
+});
+
+test.describe('the guided tour', () => {
+  test('is offered to a newcomer on the map until any button is used', async ({ page }) => {
+    await mockWorld(page);
+    await page.goto('/');
+    await expect(page.locator('#tour-hint')).toBeHidden();                  // the greeting offers it itself
+    await page.locator('#welcome-ok').click();
+    await expect(page.locator('#tour-hint')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('#tour-hint')).toBeVisible();                 // still new: nothing has been used
+    await page.locator('#menu').click();
+    await page.locator('#menu').click();
+    await expect(page.locator('#tour-hint')).toBeHidden();
+    await page.reload();
+    await expect(page.locator('#filters')).toBeVisible();
+    await expect(page.locator('#tour-hint')).toBeHidden();
+  });
+
+  test('is offered on the welcome card, explains why, then lights up the controls, and can be started again from the menu', async ({ page }) => {
+    await mockWorld(page);
+    await page.goto('/');
+    await page.locator('#welcome-tour').click();
+    await expect(page.locator('#tour h2')).toHaveText('Free knowledge, for everyone');
+    await expect(page.locator('#tour .tour-count')).toHaveText('1 / 9');
+    await page.locator('#tour [data-do=skip]').click();
+    await expect(page.locator('#tour h2')).toHaveText('Orange is your mission');
+    await expect(page.locator('#tour .tour-spot')).toBeVisible();
+    for (let i = 0; i < 3; i++) await page.locator('#tour [data-do=next]').click();
+    await expect(page.locator('#tour h2')).toHaveText('One tap on a pin');
+    await page.locator('#tour [data-do=next]').click();
+    await page.locator('#tour [data-do=next]').click();
+    await page.locator('#tour [data-do=next]').click();                                     // "Off you go"
+    await expect(page.locator('#tour')).toHaveCount(0);
+    await expect(page.locator('#sheet')).toBeHidden();
+    await page.locator('#menu').click();
+    await page.locator('#start-tour').click();
+    await expect(page.locator('#tour h2')).toHaveText('Free knowledge, for everyone');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#tour')).toHaveCount(0);
+  });
+});
+
 test.describe('language and pages', () => {
   test.beforeEach(async ({ page }) => { await skipWelcome(page); });
 
@@ -843,7 +905,7 @@ test.describe('campaign cover photos and the campaign welcome card', () => {
     await expect(card.locator('.credit-line').getByRole('link', { name: 'Jane Doe' })).toHaveAttribute('href', 'https://commons.wikimedia.org/wiki/User:Jane_Doe');
     await expect(page.locator('.campcard', { hasText: 'Plain campaign' }).locator('.banner-initial')).toHaveText('P');   // no cover: a coloured banner with the initial
     await card.locator('.stretch').click();
-    await expect(page).toHaveURL(/\/c\/covered$/);
+    await expect(page).toHaveURL(/\/c\/covered(\?.*)?$/);
   });
 
   test('opening a campaign shows its welcome card once, and the menu brings it back', async ({ page, context }) => {

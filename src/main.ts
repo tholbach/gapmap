@@ -6,13 +6,14 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import '@fontsource-variable/plus-jakarta-sans';
 import * as api from './api';
-import { loadArea, fetchInfo, propLabel, type Box } from '../core/sparql';
+import { loadArea, fetchInfo, fetchNamesAndTypes, propLabel, type Box } from '../core/sparql';
 import type { Campaign, Item } from '../core/types';
 import { openEditor, closeEditor } from './editor';
 import { applyUploads, rememberUpload } from './uploaded';
 import { openAbout, closeAbout } from './about';
 import { openCampaigns, openMaps, closeLists } from './lists';
 import { openAdmin } from './admin';
+import { closeTour, startTour } from './tour';
 import { confirmDialog } from './dialog';
 import { confetti } from './confetti';
 import { mountSearch } from './search';
@@ -166,11 +167,13 @@ function showIntro(force = false) {
       <h3>${esc(c.title)}</h3>${c.description ? `<p>${esc(c.description)}</p>` : ''}
       ${items.length ? `<div class="intro-progress"><progress max="100" value="${pct}"></progress><span>${t('status.progress', { done, total: items.length })}</span></div>` : ''}
       <div class="intro-share"><code>${esc(location.host + campaignPath(c))}</code><button type="button" class="pill-btn" id="intro-share">🔗 ${t('view.copy')}</button></div>
-      <button type="button" class="btn" id="intro-go">${t('gap.nearest')}</button></div>`;
+      <button type="button" class="btn" id="intro-go">${t('gap.nearest')}</button></div>
+    <button class="linkbtn" id="intro-tour" type="button">${t('tour.how')}</button>`;
   el.hidden = false;
   if (c.cover) fileCredit(c.cover).then(cr => { const l = document.getElementById('intro-credit'); if (l) l.innerHTML = creditHtml(cr, true); }).catch(() => { /* the Commons link stays */ });
   const dismiss = () => { el.hidden = true; try { localStorage.setItem(key, '1'); } catch { /* ignore */ } };
   el.querySelector('.intro-close')!.addEventListener('click', dismiss);
+  el.querySelector('#intro-tour')!.addEventListener('click', () => { dismiss(); tour(); });
   el.querySelector('#intro-go')!.addEventListener('click', () => { dismiss(); $('gap-btn').click(); });
   el.querySelector('#intro-share')!.addEventListener('click', () => shareLink(location.origin + campaignPath(c), c.title));
 }
@@ -586,6 +589,7 @@ function drawer() {
     ${campaign && !isPrivate() && (campaign.cover || campaign.description) && !mine ? `<h3>${t('drawer.thisCampaign')}</h3>${row(t('drawer.aboutCampaign'), 'class="link" id="about-campaign"', 'button')}` : ''}
     ${mine && !isPrivate() ? `<h3>${t('drawer.thisCampaign')}</h3>${row(t('drawer.aboutCampaign'), 'class="link" id="about-campaign"', 'button')}${row(t('drawer.edit'), `href="${campaignPath(campaign!)}/edit" data-nav`)}${row(t('drawer.refresh'), 'class="link" id="refresh"', 'button')}` : ''}
     ${mine && isPrivate() ? `<h3>${t('map.thisMap')}</h3>${row(t('map.rename'), 'class="link" id="map-rename"', 'button')}${row(t('drawer.refresh'), 'class="link" id="refresh"', 'button')}${row(t('map.delete'), 'class="link danger-text" id="map-delete"', 'button')}` : ''}
+    ${row('🧭 ' + t('tour.start'), 'class="link" id="start-tour"', 'button')}
     <h3>${t('drawer.account')}</h3>
     ${user ? `<div class="who">${t('drawer.loggedIn', { user: `<b>${esc(user)}</b>` })}</div>${row('🚪 ' + t('drawer.logout'), 'class="link" id="logout"', 'button')}`
            : `${row('🔑 ' + t('drawer.login'), 'href="/api/auth/login"')}${devLoginOn ? row('🧪 ' + t('drawer.devLogin'), 'href="/api/auth/dev-login"') : ''}`}
@@ -594,6 +598,7 @@ function drawer() {
     ${isAdminUser ? row('🛠 Admin', 'href="/admin" data-nav') : ''}
     ${row('ℹ️ ' + t('about.title'), 'href="/about" data-nav class="gap-top"', 'a')}`;
   d.querySelector('#drawer-share')?.addEventListener('click', () => shareLink(location.origin + campaignPath(campaign!), campaign!.title));
+  d.querySelector('#start-tour')!.addEventListener('click', tour);
   d.querySelector('#about-campaign')?.addEventListener('click', () => { d.hidden = true; showIntro(true); });
   d.querySelectorAll<HTMLElement>('.lang').forEach(b => b.addEventListener('click', () => chooseLang(b.dataset.lang as 'en' | 'es' | 'de')));
   d.querySelector('#refresh')?.addEventListener('click', async () => {
@@ -634,17 +639,77 @@ window.addEventListener('popstate', route);
 
 export function navigate(path: string) { history.pushState(null, '', path); route(); }
 
+/** Once the list of all places is opened: look up each name and kind in the reader's language. */
+async function namePlaces(d: HTMLElement) {
+  const links = [...d.querySelectorAll<HTMLAnchorElement>('li a')].filter(a => !a.dataset.named);
+  const qid = (a: HTMLAnchorElement) => a.href.split('/').pop()!;
+  const found = await fetchNamesAndTypes(links.map(qid)).catch(() => null);
+  if (!found) return;                                       // tried again the next time it is opened
+  for (const a of links) {
+    const info = found.get(qid(a));
+    if (!info || a.dataset.named) continue;
+    a.dataset.named = '1';
+    if (info.label) a.textContent = info.label;
+    if (info.type) a.insertAdjacentHTML('afterend', ` <small class="tp">${esc(info.type)}</small>`);
+  }
+}
+
 /** The server puts the campaign's places as text into its page; show that only while this campaign is open. */
 function syncPlaces() {
   const d = document.getElementById('places');
   if (!d) return;
   d.hidden = d.dataset.path !== location.pathname;
+  d.ontoggle = () => { if ((d as HTMLDetailsElement).open) void namePlaces(d); };
   d.querySelector('summary')!.textContent = t('places.summary', { n: Number(d.dataset.n) });
   const count = d.querySelector('.places-count');
   if (count) count.textContent = t('places.count', { n: Number(d.dataset.n), m: Number(d.dataset.m) });
 }
 
+/** Start the guided tour. It needs the map, so from a page it goes there first. */
+function tour() {
+  $('drawer').hidden = true; $('welcome').hidden = true; $('intro').hidden = true; $('list').hidden = true;
+  try { localStorage.setItem('gm_welcome', '1'); } catch { /* ignore */ }
+  if (!isMapPath(location.pathname)) navigate('/');
+  startTour({
+    openPlace: () => {
+      const { pt } = reference();
+      const open = items.filter(i => state(i) !== 'done');
+      if (!open.length) return false;
+      showSheet(open.reduce((a, b) => (distanceM(pt, a) <= distanceM(pt, b) ? a : b)), 16);
+      return true;
+    },
+    closePlace: () => hideSheet(),
+  });
+}
+
+/**
+ * The offer of the tour on the map, for people who are here for the first time. Using any button ends it for good;
+ * closing the greeting card does not count, or nobody would get to see the offer.
+ */
+function offerTour() {
+  let state: string | null = null;
+  try {
+    state = localStorage.getItem('gm_tour_hint');
+    // Someone who has seen the greeting before this existed is no newcomer.
+    if (!state) localStorage.setItem('gm_tour_hint', state = localStorage.getItem('gm_welcome') ? 'done' : 'show');
+  } catch { return; /* storage blocked: it could never be dismissed for good */ }
+  if (state !== 'show') return;
+  const hint = $('tour-hint');
+  hint.hidden = false;
+  const used = (e: Event) => {
+    const button = (e.target as HTMLElement).closest('button, a');
+    if (!button || button.matches('#welcome-ok, .intro-close')) return;
+    hint.hidden = true;
+    try { localStorage.setItem('gm_tour_hint', 'done'); } catch { /* ignore */ }
+    document.removeEventListener('click', used, true);
+  };
+  document.addEventListener('click', used, true);
+  hint.addEventListener('click', tour);
+}
+offerTour();
+
 async function route() {
+  closeTour();
   await whoami;
   syncPlaces();
   const path = location.pathname;
@@ -746,7 +811,7 @@ function showList() {
     ${fromGps ? '' : `<div class="hint">${t('list.noGps')} <button class="linkbtn" id="list-gps" type="button">${t('list.useLocation')}</button></div>`}
     ${open.length ? `<ul>${open.map(({ i, d, b }) => `<li><button type="button" data-q="${i.qid}">
         <span class="arrow">${fromGps ? arrow(b) : '•'}</span>
-        <span class="nm">${esc(i.label)}</span>
+        <span class="nm"><span class="nl">${esc(i.label)}</span><small class="tp"></small></span>
         <span class="ds">${formatDistance(d)}</span></button></li>`).join('')}</ul>`
       : `<div class="hint">${t('list.nothing')}</div>`}`;
   list.hidden = false;
@@ -757,6 +822,14 @@ function showList() {
     list.hidden = true;
     showSheet(it, 17);
   }));
+  // The list is usable at once; names and kinds follow.
+  fetchNamesAndTypes(open.map(o => o.i.qid)).then(found => {
+    list.querySelectorAll<HTMLButtonElement>('button[data-q]').forEach(btn => {
+      const info = found.get(btn.dataset.q!);
+      if (info?.label) btn.querySelector('.nl')!.textContent = info.label;
+      if (info) btn.querySelector('.tp')!.textContent = info.type;
+    });
+  }).catch(() => { /* the names we already have stay */ });
 }
 let exploreStartSeq = 0;
 /**
@@ -819,8 +892,10 @@ function maybeWelcome() {
   if (seen) { el.hidden = true; return; }
   el.innerHTML = `<h3>${t('welcome.title')}</h3>
     <ol><li><i>🎯</i>${t('welcome.s1')}</li><li><i>📷</i>${t('welcome.s2')}</li><li><i>🌍</i>${t('welcome.s3')}</li></ol>
-    <button class="btn" id="welcome-ok" type="button">${t('welcome.ok')}</button>`;
+    <button class="btn" id="welcome-ok" type="button">${t('welcome.ok')}</button>
+    <button class="btn alt" id="welcome-tour" type="button">${t('tour.offer')}</button>`;
   el.hidden = false;
+  el.querySelector('#welcome-tour')!.addEventListener('click', tour);
   el.querySelector('#welcome-ok')!.addEventListener('click', () => {
     el.hidden = true;
     try { localStorage.setItem('gm_welcome', '1'); } catch { /* ignore */ }
