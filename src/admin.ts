@@ -13,30 +13,34 @@ type Day = { day: string; visits: number; active: number; views: number; uploads
 type Summary = { days: Day[]; pages: { page: string; n: number; phones: number }[]; referrers: { host: string; n: number }[]; totals: { accounts: number; campaigns: number; uploads: number; links: number; uploads24h: number; dbBytes: number } };
 type Account = { user: string; lastSeen: string | null; uploads: number; links: number; campaigns: number; blocked: boolean; blockedByConfig: boolean };
 
-export async function openAdmin() {
+const RANGES: [number, string][] = [[30, '30 days'], [90, '90 days'], [400, 'All (up to 400 days)']];
+
+export async function openAdmin(range = 30) {
   const e = el();
   e.hidden = false;
   e.innerHTML = '<div class="ed-wrap"><h2>Admin</h2><div class="hint">…</div></div>';
   let s: Summary;
-  try { s = await get<Summary>('/api/admin/summary?days=30'); } catch (err) { e.querySelector('.hint')!.textContent = errText(err); return; }
+  try { s = await get<Summary>(`/api/admin/summary?days=${range}`); } catch (err) { e.querySelector('.hint')!.textContent = errText(err); return; }
   const max = (k: keyof Day) => Math.max(1, ...s.days.map(d => d[k] as number));
   const spark = (k: keyof Day, label: string) => {
     const m = max(k);
-    return `<div class="adm-spark"><b>${label}</b><span class="bars" role="img" aria-label="${esc(label)}">${s.days.map(d => `<i style="height:${Math.round(((d[k] as number) / m) * 100)}%" title="${d.day}: ${d[k]}"></i>`).join('')}</span><small>${s.days.reduce((a, d) => a + (d[k] as number), 0)} in 30 days</small></div>`;
+    return `<div class="adm-spark"><b>${label}</b><span class="bars" role="img" aria-label="${esc(label)}">${s.days.map(d => `<i style="height:${Math.round(((d[k] as number) / m) * 100)}%" title="${d.day}: ${d[k]}"></i>`).join('')}</span><small>${s.days.reduce((a, d) => a + (d[k] as number), 0)} in ${range === 400 ? 'all' : range} days</small></div>`;
   };
-  const T = s.totals;
+  const T = s.totals, rangeName = range === 400 ? 'all stored days' : range + ' days';
   e.innerHTML = `<div class="ed-wrap adm"><h2>Admin</h2>
     <p class="lead">Counts come from this server only. Visits are daily totals; visitors who are not logged in cannot be told apart.</p>
     <div class="adm-totals">
       <div><b>${T.accounts}</b> accounts seen</div><div><b>${T.campaigns}</b> campaigns</div><div><b>${T.uploads}</b> uploads <small>(${T.uploads24h} in 24 h)</small></div>
       <div><b>${T.links}</b> photos linked</div><div><b>${mb(T.dbBytes)}</b> database</div>
     </div>
+    <div class="adm-range" role="group" aria-label="Time range">${RANGES.map(([d, l]) => `<button type="button" class="chip${d === range ? ' on' : ''}" data-range="${d}">${l}</button>`).join('')}</div>
     <div class="adm-sparks">${spark('visits', 'App opens')}${spark('active', 'Active accounts')}${spark('views', 'Campaign views')}${spark('uploads', 'Uploads')}${spark('links', 'Linked photos')}</div>
-    ${s.pages.length ? `<div class="adm-scroll"><table><thead><tr><th>Opened on (30 days)</th><th>Times</th><th>of them on phones</th></tr></thead><tbody>${s.pages.map(p => `<tr><td>${esc(p.page)}</td><td>${p.n}</td><td>${Math.round((p.phones / p.n) * 100)}%</td></tr>`).join('')}</tbody></table></div>` : ''}
-    ${s.referrers.length ? `<div class="adm-scroll"><table><thead><tr><th>Visitors came from (30 days)</th><th>Times</th></tr></thead><tbody>${s.referrers.map(r => `<tr><td>${esc(r.host)}</td><td>${r.n}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">No visits from other websites yet.</p>'}
+    ${s.pages.length ? `<div class="adm-scroll"><table><thead><tr><th>Opened on (${rangeName})</th><th>Times</th><th>of them on phones</th></tr></thead><tbody>${s.pages.map(p => `<tr><td>${esc(p.page)}</td><td>${p.n}</td><td>${Math.round((p.phones / p.n) * 100)}%</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${s.referrers.length ? `<div class="adm-scroll"><table><thead><tr><th>Visitors came from (${rangeName})</th><th>Times</th></tr></thead><tbody>${s.referrers.map(r => `<tr><td>${esc(r.host)}</td><td>${r.n}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">No visits from other websites yet.</p>'}
     <div class="adm-tabs" role="tablist"><button type="button" class="chip on" data-tab="uploads">Uploads</button><button type="button" class="chip" data-tab="links">Links</button><button type="button" class="chip" data-tab="accounts">Accounts</button></div>
     <div class="adm-filter"><input id="adm-user" type="search" placeholder="Filter by account" maxlength="100" aria-label="Filter by account"> <a id="adm-csv" class="btn alt" href="/api/admin/export/uploads.csv">CSV</a></div>
     <div id="adm-body" class="adm-body" aria-live="polite"></div><div class="spacer"></div></div>`;
+  e.querySelectorAll<HTMLElement>('[data-range]').forEach(b => b.addEventListener('click', () => void openAdmin(Number(b.dataset.range))));
   const body = e.querySelector<HTMLElement>('#adm-body')!, userIn = e.querySelector<HTMLInputElement>('#adm-user')!, csv = e.querySelector<HTMLAnchorElement>('#adm-csv')!;
   let tab: 'uploads' | 'links' | 'accounts' = 'uploads';
 
