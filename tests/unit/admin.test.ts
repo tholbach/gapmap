@@ -95,6 +95,25 @@ describe('the numbers', () => {
     expect(s.pages).toEqual([{ page: 'map', n: 2, phones: 1 }, { page: 'about', n: 1, phones: 0 }]);
   });
 
+  it('counts which website a visit came from, by name only, and ignores anything that is not a plain website name', async () => {
+    const open = (ref: string | null, o: { page?: string | null; agent?: string } = {}) => app.request('/api/me', { headers: { 'user-agent': o.agent ?? 'Mozilla/5.0', ...(o.page === null ? {} : { 'x-page': o.page ?? 'map' }), ...(ref ? { 'x-ref': ref } : {}) } });
+    await open('github.com'); await open('www.GitHub.com'); await open('en.wikipedia.org');
+    await open('127.0.0.1'); await open('localhost'); await open('github.com/some/path?x=1'); await open('evil<script>.com'); await open('a'.repeat(120) + '.com');
+    await open('news.example.org', { agent: 'Googlebot/2.1' });             // a robot is not counted
+    await open('news.example.org', { page: null });                          // nor a request that is not an app opening
+    const s = (await call('GET', '/api/admin/summary?days=7', 'Boss User')).json;
+    expect(s.referrers).toEqual([{ host: 'github.com', n: 2 }, { host: 'en.wikipedia.org', n: 1 }]);
+    expect((await call('GET', '/api/admin/summary', 'alice')).status).toBe(404);
+  });
+
+  it('keeps at most 200 different website names a day', async () => {
+    for (let i = 0; i < 205; i++) await app.request('/api/me', { headers: { 'user-agent': 'Mozilla/5.0', 'x-page': 'map', 'x-ref': `site${i}.example.net` } });
+    const { sqlite } = await import('../../server/db');
+    expect((sqlite.prepare('SELECT COUNT(*) AS n FROM referrers').get() as { n: number }).n).toBe(200);
+    await app.request('/api/me', { headers: { 'user-agent': 'Mozilla/5.0', 'x-page': 'map', 'x-ref': 'github.com' } });      // a name that is already there still counts
+    expect((await call('GET', '/api/admin/summary?days=7', 'Boss User')).json.referrers[0]).toEqual({ host: 'github.com', n: 3 });
+  });
+
   it('exports CSV, and keeps a spreadsheet from running a file name as a formula', async () => {
     abuse.recordUpload('Eve', 'hash2', '=HYPERLINK("http://evil").jpg', 'Q3');
     const r = await call('GET', '/api/admin/export/uploads.csv', 'Boss User');

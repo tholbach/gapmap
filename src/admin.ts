@@ -10,7 +10,7 @@ const fileLink = (f: string) => `<a href="https://commons.wikimedia.org/wiki/Fil
 const itemLink = (q: string) => `<a href="https://www.wikidata.org/wiki/${encodeURIComponent(q)}" target="_blank" rel="noopener">${esc(q)}</a>`;
 
 type Day = { day: string; visits: number; active: number; views: number; uploads: number; links: number };
-type Summary = { days: Day[]; pages: { page: string; n: number; phones: number }[]; totals: { accounts: number; campaigns: number; uploads: number; links: number; uploads24h: number; dbBytes: number } };
+type Summary = { days: Day[]; pages: { page: string; n: number; phones: number }[]; referrers: { host: string; n: number }[]; totals: { accounts: number; campaigns: number; uploads: number; links: number; uploads24h: number; dbBytes: number } };
 type Account = { user: string; lastSeen: string | null; uploads: number; links: number; campaigns: number; blocked: boolean; blockedByConfig: boolean };
 
 export async function openAdmin() {
@@ -33,6 +33,7 @@ export async function openAdmin() {
     </div>
     <div class="adm-sparks">${spark('visits', 'App opens')}${spark('active', 'Active accounts')}${spark('views', 'Campaign views')}${spark('uploads', 'Uploads')}${spark('links', 'Linked photos')}</div>
     ${s.pages.length ? `<div class="adm-scroll"><table><thead><tr><th>Opened on (30 days)</th><th>Times</th><th>of them on phones</th></tr></thead><tbody>${s.pages.map(p => `<tr><td>${esc(p.page)}</td><td>${p.n}</td><td>${Math.round((p.phones / p.n) * 100)}%</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${s.referrers.length ? `<div class="adm-scroll"><table><thead><tr><th>Visitors came from (30 days)</th><th>Times</th></tr></thead><tbody>${s.referrers.map(r => `<tr><td>${esc(r.host)}</td><td>${r.n}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">No visits from other websites yet.</p>'}
     <div class="adm-tabs" role="tablist"><button type="button" class="chip on" data-tab="uploads">Uploads</button><button type="button" class="chip" data-tab="links">Links</button><button type="button" class="chip" data-tab="accounts">Accounts</button></div>
     <div class="adm-filter"><input id="adm-user" type="search" placeholder="Filter by account" maxlength="100" aria-label="Filter by account"> <a id="adm-csv" class="btn alt" href="/api/admin/export/uploads.csv">CSV</a></div>
     <div id="adm-body" class="adm-body" aria-live="polite"></div><div class="spacer"></div></div>`;

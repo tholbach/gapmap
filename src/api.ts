@@ -17,7 +17,9 @@ async function j<T>(r: Response): Promise<T> {
 /** The kind of page the app was opened on, for the server's daily visit totals (no address, no slug). */
 const pageKind = (path: string) => /^\/(new|.+\/edit)\/?$/.test(path) ? 'editor' : /^\/(about|campaigns|maps|admin)\/?$/.exec(path)?.[1]
   ?? (path.startsWith('/m/') ? 'private' : /^\/(c|of|in)\//.test(path) ? 'campaign' : 'map');
-export const me = () => fetch('/api/me', { headers: { 'X-Page': pageKind(location.pathname) } }).then(r => j<{ user: string | null; admin?: boolean; devLogin: boolean; canUpload: boolean; uploadTarget: 'test' | 'prod' }>(r));
+/** The website the visitor came from (its name only, never the address), or nothing for a visit from the same site or without one. */
+const cameFrom = () => { try { const h = new URL(document.referrer).hostname; return h && h !== location.hostname ? h : ''; } catch { return ''; } };
+export const me = () => fetch('/api/me', { headers: { 'X-Page': pageKind(location.pathname), ...(cameFrom() ? { 'X-Ref': cameFrom() } : {}) } }).then(r => j<{ user: string | null; admin?: boolean; devLogin: boolean; canUpload: boolean; uploadTarget: 'test' | 'prod' }>(r));
 export const logout = () => fetch('/api/auth/logout', { method: 'POST' }).then(r => j(r));
 export const listCampaigns = () => fetch('/api/campaigns').then(r => j<Pick<Campaign, 'slug' | 'prefix' | 'title' | 'owner' | 'description' | 'cover'>[]>(r));
 export const listMyCampaigns = () => fetch('/api/my-campaigns').then(r => j<MapRef[]>(r));

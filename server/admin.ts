@@ -22,7 +22,8 @@ sqlite.exec(`CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS links_at ON links (at);
 CREATE TABLE IF NOT EXISTS activity (day TEXT NOT NULL, user TEXT NOT NULL, PRIMARY KEY (day, user));
 CREATE TABLE IF NOT EXISTS campaign_views (day TEXT NOT NULL, slug TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, slug));
-CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, page TEXT NOT NULL, phone INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, page, phone));`);
+CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, page TEXT NOT NULL, phone INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, page, phone));
+CREATE TABLE IF NOT EXISTS referrers (day TEXT NOT NULL, host TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, host));`);
 
 const dayOf = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 
@@ -47,12 +48,30 @@ export function countView(slug: string) {
 const PAGES = new Set(['map', 'campaign', 'campaigns', 'maps', 'private', 'editor', 'about']);
 
 /**
+ * Which website a visit came from, as a daily total per website name. Only the name is kept (no path, no query, no address of a
+ * person), and only a plain website name: IP addresses, odd characters and the site's own name are dropped. At most 200 different
+ * names a day, so nobody can fill the table by sending made-up names.
+ */
+const OWN = () => { try { return new URL(process.env.BASE_URL ?? '').hostname; } catch { return ''; } };
+export function countReferrer(from: string | undefined) {
+  const host = (from ?? '').trim().toLowerCase().replace(/^www\./, '');
+  if (!/^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)+$/.test(host) || host.length > 100) return;
+  if (/^[0-9.]+$/.test(host) || host === 'localhost' || host === OWN().replace(/^www\./, '')) return;
+  const day = dayOf();
+  const known = sqlite.prepare('SELECT 1 FROM referrers WHERE day = ? AND host = ?').get(day, host);
+  if (!known && (one<{ n: number }>('SELECT COUNT(*) AS n FROM referrers WHERE day = ?', day)).n >= 200) return;
+  sqlite.prepare('INSERT INTO referrers (day, host, n) VALUES (?, ?, 1) ON CONFLICT (day, host) DO UPDATE SET n = n + 1').run(day, host);
+  sqlite.prepare('DELETE FROM referrers WHERE day < ?').run(dayOf(Date.now() - KEEP_DAYS * DAY));
+}
+
+/**
  * The app was opened. Only a daily total per kind of page and phone or computer is kept: no address, cookie or account,
  * so visitors cannot be told apart. Unknown page names and self-declared robots are not counted.
  */
-export function countVisit(page: string | undefined, userAgent: string | undefined) {
+export function countVisit(page: string | undefined, userAgent: string | undefined, from?: string) {
   const ua = userAgent ?? '';
   if (!page || !PAGES.has(page) || /bot|crawl|spider|preview/i.test(ua)) return;
+  countReferrer(from);
   sqlite.prepare('INSERT INTO visits (day, page, phone, n) VALUES (?, ?, ?, 1) ON CONFLICT (day, page, phone) DO UPDATE SET n = n + 1')
     .run(dayOf(), page, /Mobi|Android/i.test(ua) ? 1 : 0);
   sqlite.prepare('DELETE FROM visits WHERE day < ?').run(dayOf(Date.now() - KEEP_DAYS * DAY));
@@ -101,9 +120,11 @@ adminApp.get('/summary', c => {
   const total = (sql: string) => one<{ n: number }>(sql).n;
   let dbBytes = 0; try { dbBytes = statSync(DB_PATH).size; } catch { /* in memory */ }
   const pages = all('SELECT page, SUM(n) AS n, SUM(n * phone) AS phones FROM visits WHERE day >= ? GROUP BY page ORDER BY n DESC', days[0].day);
+  const referrers = all('SELECT host, SUM(n) AS n FROM referrers WHERE day >= ? GROUP BY host ORDER BY n DESC, host LIMIT 30', days[0].day);
   return c.json({
     days,
     pages,
+    referrers,
     totals: {
       accounts: total('SELECT COUNT(DISTINCT user) AS n FROM activity'),
       campaigns: total('SELECT COUNT(*) AS n FROM campaigns'),
