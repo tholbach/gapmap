@@ -44,7 +44,8 @@ export async function openCampaigns(user: string | null, devLogin = false) {
                   : `<span class="banner-initial">${esc((c.title.trim()[0] ?? '?').toUpperCase())}</span>`}
       </div>
       <div class="cbody"><b>${esc(c.title)}</b>${c.description ? `<span class="desc">${esc(c.description)}</span>` : ''}
-        <span class="by">${t('campaigns.by', { user: esc(c.owner ?? '') })}</span></div></article>`;
+        <span class="by">${t('campaigns.by', { user: esc(c.owner ?? '') })}</span></div>${user && c.owner === user ? `
+      <span class="owner-tools"><a href="${campaignPath(c)}/edit" data-nav aria-label="${t('maps.edit')}: ${esc(c.title)}" title="${t('maps.edit')}">✎</a><button type="button" class="del" data-slug="${esc(c.slug)}" aria-label="${t('dialog.delete')}: ${esc(c.title)}" title="${t('dialog.delete')}">🗑</button></span>` : ''}</article>`;
   // The first entry of the list; without a login it leads there first.
   const newCard = `<a class="newcard" ${user ? 'href="/new" data-nav' : 'href="/api/auth/login"'}>${t('drawer.new')}</a>`;
   e.querySelector('.ed-wrap')!.innerHTML = `<h2>${t('campaigns.title')}</h2><p class="lead">${t('campaigns.lead')}</p>
@@ -52,6 +53,17 @@ export async function openCampaigns(user: string | null, devLogin = false) {
     ${list.length > 6 ? `<input type="text" id="cl-q" class="listsearch" placeholder="${esc(t('campaigns.search'))}" autocomplete="off">` : ''}
     <div id="cl-list" class="cards">${newCard}${list.map(card).join('') || `<div class="hint">${t('campaigns.none')}</div>`}</div><div class="spacer"></div>`;
   paintAvatars(e); void showCredits(e);
+  // One listener for the whole list, so it also covers cards drawn again by the search. Deleting asks first.
+  e.querySelector('#cl-list')!.addEventListener('click', async ev => {
+    const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('button.del');
+    const camp = btn && list.find(c => c.slug === btn.dataset.slug);
+    if (!camp || !await confirmDialog(t('delete.campaign', { title: camp.title }), t('dialog.delete'))) return;
+    try {
+      await api.deleteCampaign(camp.slug);
+      list = list.filter(c => c !== camp);
+      btn!.closest('.campcard')!.remove();
+    } catch (err) { e.querySelector('.lead')!.textContent = errText(err); }
+  });
   const q = e.querySelector<HTMLInputElement>('#cl-q');
   q?.addEventListener('input', () => {
     const term = q.value.trim().toLowerCase();

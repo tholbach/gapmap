@@ -117,6 +117,31 @@ export async function fetchInfo(qid: string, lang: string = getLang()): Promise<
   return info;
 }
 
+/** Name and kind ("church", "bridge") of many items at once, in the reader's language, for lists. */
+export interface NameAndType { label: string; type: string; }
+const typeCache = new Map<string, NameAndType>();
+export async function fetchNamesAndTypes(qids: string[], lang: string = getLang(), opts: LoadOpts = {}): Promise<Map<string, NameAndType>> {
+  const wanted = [...new Set(qids)].filter(q => /^Q\d+$/.test(q));
+  const missing = wanted.filter(q => !typeCache.has(`${lang}:${q}`));
+  const languages = [...new Set([lang, 'es', 'en', 'mul'])].join(',');
+  for (let i = 0; i < missing.length; i += 200) {
+    const rows = await select(`SELECT ?item ?itemLabel ?typeLabel WHERE { VALUES ?item { ${missing.slice(i, i + 200).map(q => `wd:${q}`).join(' ')} }
+      OPTIONAL { ?item wdt:P31 ?type. } SERVICE wikibase:label { bd:serviceParam wikibase:language "${languages}". } }`, opts.fetch);
+    const found = new Map<string, { label: string; types: Set<string> }>();
+    for (const b of rows) {
+      if (!b.item) continue;
+      const qid = qidOf(b.item.value);
+      const e = found.get(qid) ?? found.set(qid, { label: '', types: new Set() }).get(qid)!;
+      // The label service answers with the Q-id when there is no name: that is not worth showing.
+      const name = (v?: string) => (v && !/^Q\d+$/.test(v) ? v : '');
+      e.label ||= name(b.itemLabel?.value);
+      if (name(b.typeLabel?.value)) e.types.add(b.typeLabel.value);
+    }
+    for (const [qid, e] of found) typeCache.set(`${lang}:${qid}`, { label: e.label, type: [...e.types].slice(0, 2).join(', ') });
+  }
+  return new Map(wanted.flatMap(q => { const hit = typeCache.get(`${lang}:${q}`); return hit ? [[q, hit] as const] : []; }));
+}
+
 /** Batch label lookup (server side): up to 50 ids per Wikidata API call. */
 export async function fetchLabels(qids: string[], opts: LoadOpts = {}, langs = ['es', 'en', 'de', 'fr']): Promise<Record<string, string>> {
   const doFetch = opts.fetch ?? wmFetch;
