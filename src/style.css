@@ -568,3 +568,13 @@ body:has(#sheet:not([hidden])) #intro, body:has(#list:not([hidden])) #intro, bod
 .newcard { display: flex; align-items: center; justify-content: center; min-height: 72px; padding: 16px; border: 2px dashed currentColor; border-radius: 16px; font-weight: 700; color: inherit; text-decoration: none; opacity: .75; }
 .newcard:hover, .newcard:focus-visible { opacity: 1; }
 .loginrow { margin-top: 16px; }
+
+/* ---------- the campaign's places as text, folded in the lower left corner ---------- */
+#places { position: fixed; z-index: 4; left: 10px; bottom: calc(6px + env(safe-area-inset-bottom)); max-width: min(360px, calc(100vw - 20px)); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-1); }
+#places summary { cursor: pointer; padding: 5px 12px; font-size: 13px; font-weight: 700; }
+#places[open] { z-index: 6; box-shadow: var(--shadow-3); }
+#places .places-body { max-height: 55vh; overflow: auto; padding: 0 16px 12px; }
+#places h1 { margin: 4px 0; font-size: 18px; }
+#places ul { padding-left: 18px; }
+#places a { color: var(--accent); }
+body:has(#sheet:not([hidden])) #places, body:has(#list:not([hidden])) #places, body:has(#drawer:not([hidden])) #places, body:has(#intro:not([hidden])) #places, body:has(#welcome:not([hidden])) #places { display: none; }

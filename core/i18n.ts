@@ -124,6 +124,8 @@ const en = {
   'srv.badCover': 'The cover photo was not found on Commons, or it is not an image.',
   'srv.coverCheckFail': 'Could not check the cover photo on Commons. Try again in a moment.',
   'drawer.aboutCampaign': 'ℹ️ About this campaign',
+  'places.summary': 'All places ({n})', 'places.count': '{n} places, {m} still need a photo',
+  'ed.descHint': 'Search engines and link previews show this text. About 160 characters work best.',
 
   // ---- upload
   'srv.badUpload': 'The upload details are not valid.', 'srv.badTitle': 'The file name is too short or not allowed.',
@@ -420,6 +422,8 @@ const es: Dict = {
   'srv.badCover': 'La foto de portada no se encontró en Commons, o no es una imagen.',
   'srv.coverCheckFail': 'No se pudo comprobar la foto de portada en Commons. Inténtalo de nuevo en un momento.',
   'drawer.aboutCampaign': 'ℹ️ Acerca de esta campaña',
+  'places.summary': 'Todos los lugares ({n})', 'places.count': '{n} lugares, {m} todavía sin foto',
+  'ed.descHint': 'Los buscadores y las vistas previas de enlaces muestran este texto. Lo ideal son unos 160 caracteres.',
 
   // ---- upload
   'srv.badUpload': 'Los datos de la subida no son válidos.', 'srv.badTitle': 'El nombre de archivo es demasiado corto o no está permitido.',
@@ -703,6 +707,8 @@ const de: Dict = {
   'srv.badCover': 'Das Titelbild wurde auf Commons nicht gefunden oder ist kein Bild.',
   'srv.coverCheckFail': 'Das Titelbild konnte auf Commons nicht geprüft werden. Versuche es gleich noch einmal.',
   'drawer.aboutCampaign': 'ℹ️ Über diese Kampagne',
+  'places.summary': 'Alle Orte ({n})', 'places.count': '{n} Orte, {m} noch ohne Foto',
+  'ed.descHint': 'Diesen Text zeigen Suchmaschinen und Linkvorschauen. Etwa 160 Zeichen sind ideal.',
 
   // ---- upload
   'srv.badUpload': 'Die Angaben zum Upload sind ungültig.', 'srv.badTitle': 'Der Dateiname ist zu kurz oder nicht erlaubt.',
