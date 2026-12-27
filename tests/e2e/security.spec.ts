@@ -249,6 +249,10 @@ test.describe('link previews', () => {
     expect(nice).toContain('<meta property="og:title" content="Cemeteries of Castile · GapMap">');
     expect(nice).toContain('og:image" content="https://commons.wikimedia.org/wiki/Special:FilePath/Test_cover.jpg?width=1200"');
     expect(nice).toContain('<title>Cemeteries of Castile · GapMap</title>');
+    // without running any script: the campaign is there as text, with its places
+    expect(nice).toContain('<h1>Cemeteries of Castile</h1>');
+    expect(nice).toMatch(/<li><a href="https:\/\/www\.wikidata\.org\/wiki\/Q\d+"/);
+    expect(nice).toContain('application/ld+json');
     seedEvilCampaign();
     const evil = await (await page.request.get('/c/evil-campaign')).text();
     expect(evil).not.toMatch(/<script>window\.__xss/);

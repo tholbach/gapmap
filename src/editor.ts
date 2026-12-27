@@ -75,6 +75,7 @@ export function openEditor(o: { map: maplibregl.Map; campaign: Campaign | null; 
           <code>${location.host}/<b id="f-prefix-prev">${startPrefix}</b>/<b id="f-slug-prev">${esc(c?.slug ?? '...')}</b></code>
           <div class="hint" id="f-prefix-ex"></div></div></div>
       <label>${t('ed.desc')} <span class="hint">${t('ed.optional')}</span> <input type="text" id="f-desc" maxlength="1000" value="${esc(c?.description ?? '')}"></label>
+      <div class="hint">${t('ed.descHint')} <span id="f-desc-n"></span></div>
       <label>${t('cover.label')} <span class="hint">${t('cover.hint')}</span></label>
       <div id="f-cover" class="coverfield"></div>
     </section>
@@ -191,6 +192,10 @@ export function openEditor(o: { map: maplibregl.Map; campaign: Campaign | null; 
   slugIn.oninput = () => { paintAddress(); checkSlug(); };
   paintAddress();
   const sparql = $<HTMLTextAreaElement>('f-sparql');
+  const desc = $<HTMLInputElement>('f-desc');
+  const countDesc = () => { $('f-desc-n').textContent = `${desc.value.length} / 160`; };
+  desc.addEventListener('input', countDesc);
+  countDesc();
   if (!c) resuggest = wireGuided(e, sparql, $<HTMLInputElement>('f-title'), slugIn, () => { check(); scheduleAuto(1500); }, () => prefix);
   function check() { const r = checkUserQuery(sparql.value); $('f-problems').innerHTML = [...r.problems, ...r.tips].map(esc).join(' '); }
   sparql.oninput = () => { check(); scheduleAuto(3000); }; check();

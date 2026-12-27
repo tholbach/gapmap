@@ -634,8 +634,19 @@ window.addEventListener('popstate', route);
 
 export function navigate(path: string) { history.pushState(null, '', path); route(); }
 
+/** The server puts the campaign's places as text into its page; show that only while this campaign is open. */
+function syncPlaces() {
+  const d = document.getElementById('places');
+  if (!d) return;
+  d.hidden = d.dataset.path !== location.pathname;
+  d.querySelector('summary')!.textContent = t('places.summary', { n: Number(d.dataset.n) });
+  const count = d.querySelector('.places-count');
+  if (count) count.textContent = t('places.count', { n: Number(d.dataset.n), m: Number(d.dataset.m) });
+}
+
 async function route() {
   await whoami;
+  syncPlaces();
   const path = location.pathname;
   const view = isMapPath(path) ? parseView(location.search) : {};
   urlOn = false; selectedQid = null; linked = view;
@@ -668,6 +679,7 @@ async function route() {
     props = campaign.props;
     // one address per campaign: /c/x, /of/x and /in/x all open it, and the address bar shows the one its organizer chose
     if (!isPrivate() && path.replace(/\/$/, '') !== campaignPath(campaign)) history.replaceState(history.state, '', campaignPath(campaign) + location.search);
+    syncPlaces();
     $('title').textContent = (isPrivate() ? '🔒 ' : '') + campaign.title;
     if (view.lat !== undefined) map.jumpTo({ center: [view.lon!, view.lat], zoom: view.zoom ?? campaign.start.zoom });   // a link beats the starting point and the GPS
     else map.jumpTo({ center: [campaign.start.lon, campaign.start.lat], zoom: campaign.start.zoom });

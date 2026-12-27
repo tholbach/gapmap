@@ -128,6 +128,13 @@ export async function getItems(c: Campaign, lang: Lang = 'en'): Promise<CachedIt
   return { itemsJson: () => loadItemsJson(c.slug, fresh.updated), updated: fresh.updated, stale: false, error: null };
 }
 
+/** The stored items of a campaign, for the server-rendered page. Never asks Wikidata; null if there is nothing yet. */
+export function peekItems(c: Campaign): { updated: number; items: () => Item[] } | null {
+  const row = db.prepare('SELECT signature, updated FROM item_cache WHERE slug = ?').get(c.slug) as { signature: string; updated: number } | undefined;
+  if (!row || row.signature !== signature(c) || !row.updated) return null;
+  return { updated: row.updated, items: () => JSON.parse(loadItemsJson(c.slug, row.updated)) as Item[] };
+}
+
 /** Seconds a user must wait before another forced refresh of this campaign (0 if allowed now). */
 export function refreshWaitSeconds(slug: string): number {
   const row = db.prepare('SELECT last_attempt FROM item_cache WHERE slug = ?').get(slug) as any;
