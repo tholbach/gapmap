@@ -73,7 +73,9 @@ describe('stored Wikimedia access', () => {
     expect(await tokens.accessTokenFor('Anna')).toBeNull();
     vi.stubEnv('TOKEN_KEY', KEY);
     const blob = rawBlob('Anna')!;
-    const flipped = blob.slice(0, -2) + (blob.endsWith('A') ? 'B' : 'A') + blob.slice(-1);
+    // Change a character in the middle: the last ones may hold only padding bits, and then the bytes stay the same.
+    const mid = Math.floor(blob.length / 2);
+    const flipped = blob.slice(0, mid) + (blob[mid] === 'A' ? 'B' : 'A') + blob.slice(mid + 1);
     db.prepare('UPDATE wm_tokens SET blob = ? WHERE user = ?').run(flipped, 'Anna');
     expect(await tokens.accessTokenFor('Anna')).toBeNull();
   });
