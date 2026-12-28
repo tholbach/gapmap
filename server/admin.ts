@@ -116,7 +116,7 @@ const limitOf = (c: Context) => Math.min(500, Math.max(1, Number(c.req.query('li
 const userFilter = (c: Context) => { const u = c.req.query('user'); return u ? normUser(u) : null; };
 
 adminApp.get('/summary', c => {
-  const days = summary(Math.min(90, Math.max(1, Number(c.req.query('days')) || 30)));
+  const days = summary(Math.min(KEEP_DAYS, Math.max(1, Number(c.req.query('days')) || 30)));
   const total = (sql: string) => one<{ n: number }>(sql).n;
   let dbBytes = 0; try { dbBytes = statSync(DB_PATH).size; } catch { /* in memory */ }
   const pages = all('SELECT page, SUM(n) AS n, SUM(n * phone) AS phones FROM visits WHERE day >= ? GROUP BY page ORDER BY n DESC', days[0].day);
